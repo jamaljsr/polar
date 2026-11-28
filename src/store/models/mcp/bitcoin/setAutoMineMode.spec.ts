@@ -1,6 +1,6 @@
 import { createStore } from 'easy-peasy';
 import { AutoMineMode } from 'types';
-import { createMockRootModel, injections } from 'utils/tests';
+import { bitcoinServiceMock, createMockRootModel, injections } from 'utils/tests';
 
 describe('MCP model > setAutoMineMode', () => {
   const rootModel = createMockRootModel();
@@ -12,6 +12,10 @@ describe('MCP model > setAutoMineMode', () => {
     // reset the store before each test run
     store = createStore(rootModel, { injections });
     jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it('should set auto-mine mode to Off successfully', async () => {
@@ -140,6 +144,46 @@ describe('MCP model > setAutoMineMode', () => {
     expect(result.success).toBe(true);
     expect(result.message).toContain('Every 10 minutes');
     expect(result.mode).toBe(AutoMineMode.Auto10m);
+  });
+
+  it('starts, changes and stops mining timer through the MCP tool', async () => {
+    jest.useFakeTimers();
+    await store.getActions().network.addNetwork({
+      name: 'test-network',
+      description: 'Test',
+      lndNodes: 1,
+      clightningNodes: 0,
+      eclairNodes: 0,
+      bitcoindNodes: 1,
+      tapdNodes: 0,
+      litdNodes: 0,
+      customNodes: {},
+      manualMineCount: 6,
+    });
+
+    const { id } = store.getState().network.networks[0];
+
+    const { setAutoMineMode } = store.getActions().mcp;
+
+    await setAutoMineMode({ networkId: id, mode: AutoMineMode.Auto30s });
+
+    jest.advanceTimersByTime(30_000);
+
+    expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(1);
+
+    await setAutoMineMode({ networkId: id, mode: AutoMineMode.Auto1m });
+
+    jest.advanceTimersByTime(30_000);
+    expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(30_000);
+    expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(2);
+
+    await setAutoMineMode({ networkId: id, mode: AutoMineMode.AutoOff });
+
+    jest.advanceTimersByTime(60_000);
+
+    expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(2);
   });
 
   it('should throw error when networkId is missing', async () => {
