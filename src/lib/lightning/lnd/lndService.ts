@@ -283,6 +283,8 @@ class LndService implements LightningService {
     // match the flag itself (litd prefixes it with `lnd.`), not a substring that
     // could appear inside another argument's value such as an alias
     const autoCreatesWallet = /(^|\s)--(lnd\.)?noseedbackup(?=\s|$)/.test(command);
+
+    const effectiveTimeout = this.cast(node).enableTor ? 240 * 1000 : timeout;
     return waitFor(
       async () => {
         const state = await this.getWalletState(node);
@@ -302,7 +304,7 @@ class LndService implements LightningService {
         await this.getInfo(node);
       },
       interval,
-      timeout,
+      effectiveTimeout,
     );
   }
 
