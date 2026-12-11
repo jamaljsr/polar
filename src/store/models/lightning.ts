@@ -334,7 +334,11 @@ const lightningModel: LightningModel = {
     async (actions, { payload }, { getStoreState, getStoreActions }) => {
       const { notify } = getStoreActions().app;
       // update all lightning nodes info when a block in mined
-      const network = getStoreState().network.networkById(payload.node.networkId);
+      const network = getStoreState().network.networks.find(
+        n => n.id === payload.node.networkId,
+      );
+      // the network may have been removed while the block was being mined
+      if (!network) return;
       await actions.waitForNodes(network.nodes.lightning);
       await Promise.all(
         network.nodes.lightning
