@@ -1077,6 +1077,14 @@ const networkModel: NetworkModel = {
     if (statuses.find(n => n !== Status.Stopped)) {
       await actions.stop(networkId);
     }
+
+    const { autoMiners } = getState();
+    const miner = autoMiners[networkId];
+    if (miner?.timer) {
+      clearInterval(miner.timer);
+    }
+
+    delete autoMiners[networkId];
     // remove any named Docker volumes (CLN on Windows)
     for (const ln of network.nodes.lightning) {
       if (ln.implementation === 'c-lightning') {
@@ -1169,7 +1177,9 @@ const networkModel: NetworkModel = {
     network.autoMineMode = mode;
   }),
   setMiningState: action((state, { id, mining }) => {
-    state.autoMiners[id].mining = mining;
+    const miner = state.autoMiners[id];
+    if (!miner) return;
+    miner.mining = mining;
   }),
   mineBlock: thunk(async (actions, { id }, { getStoreState, getStoreActions }) => {
     const { networks } = getStoreState().network;
@@ -1186,6 +1196,10 @@ const networkModel: NetworkModel = {
     } catch (e) {
       // No error displayed to the user since this is could be a background running task
     }
+
+    // the network may have been removed while the block was being mined
+    const stillExists = getStoreState().network.networks.some(n => n.id === id);
+    if (!stillExists) return;
 
     bitcoin.getInfo(node);
     actions.setMiningState({ id, mining: false });
