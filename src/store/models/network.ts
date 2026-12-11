@@ -1218,8 +1218,6 @@ const networkModel: NetworkModel = {
     }
 
     if (networkLoading || network.autoMineMode !== mode) {
-      await actions.save();
-
       if (autoMiners[id].timer) {
         clearInterval(autoMiners[id].timer);
       }
@@ -1231,9 +1229,12 @@ const networkModel: NetworkModel = {
         autoMiners[id].timer = undefined;
         autoMiners[id].startTime = 0;
       }
-    }
 
-    actions.setAutoMineMode({ id, mode });
+      actions.setAutoMineMode({ id, mode });
+
+      // persist after updating the state so the saved network has the new mode
+      await actions.save();
+    }
   }),
   renameNode: thunk(
     async (actions, { node, newName }, { getState, injections, getStoreActions }) => {
