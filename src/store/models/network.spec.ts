@@ -2067,6 +2067,26 @@ describe('Network model', () => {
       await expect(autoMine({ id: 10, mode: AutoMineMode.Auto30s })).rejects.toThrow();
     });
 
+    it('should clear the autoMine timer when removing a stopped network', async () => {
+      jest.useFakeTimers();
+
+      const { addNetwork, autoMine, remove } = store.getActions().network;
+      await addNetwork(addNetworkArgs);
+      const { id } = firstNetwork();
+
+      await autoMine({ id, mode: AutoMineMode.Auto30s });
+
+      jest.advanceTimersByTime(30000);
+      expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(1);
+      await remove(id);
+      jest.advanceTimersByTime(60000);
+
+      expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(1);
+      expect(store.getState().network.autoMiners[id]).toBeUndefined();
+
+      jest.useRealTimers();
+    });
+
     it('should fail to mineBlock blocks with an invalid id', async () => {
       const { mineBlock } = store.getActions().network;
       await expect(mineBlock({ id: 10 })).rejects.toThrow();
