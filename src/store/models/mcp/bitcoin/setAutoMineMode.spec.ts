@@ -186,6 +186,89 @@ describe('MCP model > setAutoMineMode', () => {
     expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps mining off when AutoOff races with a pending enable', async () => {
+    jest.useFakeTimers();
+    await store.getActions().network.addNetwork({
+      name: 'test-network',
+      description: 'Test',
+      lndNodes: 1,
+      clightningNodes: 0,
+      eclairNodes: 0,
+      bitcoindNodes: 1,
+      tapdNodes: 0,
+      litdNodes: 0,
+      customNodes: {},
+      manualMineCount: 6,
+    });
+
+    const { id } = store.getState().network.networks[0];
+
+    let releaseSave!: () => void;
+    (injections.dockerService.saveNetworks as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          releaseSave = resolve;
+        }),
+    );
+
+    const enable = store
+      .getActions()
+      .mcp.setAutoMineMode({ networkId: id, mode: AutoMineMode.Auto30s });
+    expect(store.getState().network.networks[0].autoMineMode).toBe(AutoMineMode.Auto30s);
+
+    const disable = store
+      .getActions()
+      .mcp.setAutoMineMode({ networkId: id, mode: AutoMineMode.AutoOff });
+    expect(store.getState().network.networks[0].autoMineMode).toBe(AutoMineMode.AutoOff);
+
+    releaseSave();
+
+    await Promise.all([enable, disable]);
+
+    jest.advanceTimersByTime(60000);
+    expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(0);
+    expect(store.getState().network.networks[0].autoMineMode).toBe(AutoMineMode.AutoOff);
+    expect(store.getState().network.autoMiners[id].timer).toBeUndefined();
+
+    jest.useRealTimers();
+  });
+
+  it('should save the autoMineMode', async () => {
+    jest.useFakeTimers();
+
+    await store.getActions().network.addNetwork({
+      name: 'test-network',
+      description: 'Test',
+      lndNodes: 1,
+      clightningNodes: 0,
+      eclairNodes: 0,
+      bitcoindNodes: 1,
+      tapdNodes: 0,
+      litdNodes: 0,
+      customNodes: {},
+      manualMineCount: 6,
+    });
+
+    const { id } = store.getState().network.networks[0];
+    const saveNetworksMock = injections.dockerService.saveNetworks as jest.Mock;
+    saveNetworksMock.mockClear();
+
+    await store
+      .getActions()
+      .mcp.setAutoMineMode({ networkId: id, mode: AutoMineMode.Auto30s });
+
+    const saved = saveNetworksMock.mock.calls[0][0];
+    expect(saved.networks.find((network: any) => network.id === id).autoMineMode).toBe(
+      AutoMineMode.Auto30s,
+    );
+
+    await store
+      .getActions()
+      .mcp.setAutoMineMode({ networkId: id, mode: AutoMineMode.AutoOff });
+
+    jest.useRealTimers();
+  });
+
   it('should throw error when networkId is missing', async () => {
     await expect(
       store.getActions().mcp.setAutoMineMode({ mode: AutoMineMode.AutoOff } as any),
