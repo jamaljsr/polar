@@ -426,7 +426,11 @@ const tapModel: TapModel = {
     async (actions, { payload }, { getStoreState, getStoreActions }) => {
       const { notify } = getStoreActions().app;
       // update all tap nodes info when a block in mined
-      const network = getStoreState().network.networkById(payload.node.networkId);
+      const network = getStoreState().network.networks.find(
+        n => n.id === payload.node.networkId,
+      );
+      // the network may have been removed while the block was being mined
+      if (!network) return;
       await getStoreActions().lightning.waitForNodes(network.nodes.lightning);
       const nodes = [
         ...network.nodes.tap,
