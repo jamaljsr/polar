@@ -285,6 +285,44 @@ describe('MCP model > setAutoMineMode', () => {
     jest.useRealTimers();
   });
 
+  it('should save the mode when retrying after a failed save', async () => {
+    await store.getActions().network.addNetwork({
+      name: 'test-network',
+      description: 'Test',
+      lndNodes: 1,
+      clightningNodes: 0,
+      eclairNodes: 0,
+      bitcoindNodes: 1,
+      tapdNodes: 0,
+      litdNodes: 0,
+      customNodes: {},
+      manualMineCount: 6,
+    });
+
+    const { id } = store.getState().network.networks[0];
+    store.getActions().network.setStatus({ id, status: Status.Started });
+    const { setAutoMineMode } = store.getActions().mcp;
+    const saveNetworksMock = injections.dockerService.saveNetworks as jest.Mock;
+    saveNetworksMock.mockClear();
+    saveNetworksMock.mockRejectedValueOnce(new Error('disk full'));
+
+    const args = { networkId: id, mode: AutoMineMode.Auto30s };
+    await expect(setAutoMineMode(args)).rejects.toThrow('disk full');
+    const { timer } = store.getState().network.autoMiners[id];
+
+    const result = await setAutoMineMode(args);
+
+    expect(result.success).toBe(true);
+    expect(saveNetworksMock).toHaveBeenCalledTimes(2);
+    expect(saveNetworksMock.mock.calls[1][0].networks[0].autoMineMode).toBe(
+      AutoMineMode.Auto30s,
+    );
+    // the running timer is not restarted by the retry
+    expect(store.getState().network.autoMiners[id].timer).toBe(timer);
+
+    await setAutoMineMode({ networkId: id, mode: AutoMineMode.AutoOff });
+  });
+
   it('should throw error when enabling on a network that is not started', async () => {
     await store.getActions().network.addNetwork({
       name: 'test-network',

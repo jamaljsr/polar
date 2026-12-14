@@ -1234,10 +1234,11 @@ const networkModel: NetworkModel = {
       }
 
       actions.setAutoMineMode({ id, mode });
-
-      // persist after updating the state so the saved network has the new mode
-      await actions.save();
     }
+
+    // persist after updating the state so the saved network has the new mode. Always save,
+    // even if the mode didn't change, so that retrying after a failed save will persist it
+    await actions.save();
   }),
   renameNode: thunk(
     async (actions, { node, newName }, { getState, injections, getStoreActions }) => {
