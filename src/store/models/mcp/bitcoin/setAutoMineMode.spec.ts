@@ -225,6 +225,14 @@ describe('MCP model > setAutoMineMode', () => {
 
     await Promise.all([enable, disable]);
 
+    const saveNetworkCalls = (injections.dockerService.saveNetworks as jest.Mock).mock
+      .calls;
+    const lastSavedNetwork = saveNetworkCalls[saveNetworkCalls.length - 1][0];
+    expect(
+      lastSavedNetwork.networks.find((network: any) => network.id === id).autoMineMode,
+    ).toBe(AutoMineMode.AutoOff);
+    expect(JSON.parse(JSON.stringify(lastSavedNetwork))).toEqual(lastSavedNetwork);
+
     jest.advanceTimersByTime(60000);
     expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(0);
     expect(store.getState().network.networks[0].autoMineMode).toBe(AutoMineMode.AutoOff);
