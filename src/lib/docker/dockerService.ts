@@ -35,6 +35,8 @@ import { isLinux, isMac, isWindows } from 'utils/system';
 import ComposeFile from './composeFile';
 
 let dockerInst: Dockerode | undefined;
+
+let networksWriteSave: Promise<void> = Promise.resolve();
 /**
  * Creates a new Dockerode instance by detecting the docker socket
  */
@@ -296,8 +298,13 @@ class DockerService implements DockerLibrary {
   async saveNetworks(data: NetworksFile) {
     const json = JSON.stringify(data, null, 2);
     const path = join(networksPath, 'networks.json');
-    await write(path, json);
-    info(`saved networks to '${path}'`);
+    const writeNetworks = networksWriteSave.then(async () => {
+      await write(path, json);
+      info(`saved networks to '${path}'`);
+    });
+
+    networksWriteSave = writeNetworks.catch(() => undefined);
+    return writeNetworks;
   }
 
   /**

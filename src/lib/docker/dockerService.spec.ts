@@ -159,6 +159,44 @@ describe('DockerService', () => {
       );
     });
 
+    it('should serialize concurrent writes to the networks.json file', async () => {
+      let release!: () => void;
+
+      filesMock.write
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>(resolve => {
+              release = resolve;
+            }),
+        )
+        .mockResolvedValue(undefined);
+
+      const save1 = dockerService.saveNetworks({
+        version: '0.1.0',
+        networks: [],
+        charts: {},
+      });
+
+      const save2 = dockerService.saveNetworks({
+        version: '0.1.0',
+        networks: [],
+        charts: {},
+      });
+
+      try {
+        await Promise.resolve();
+        expect(filesMock.write).toHaveBeenCalledTimes(1);
+      } finally {
+        release!();
+      }
+
+      await Promise.all([save1, save2]);
+
+      expect(filesMock.write).toHaveBeenCalledTimes(2);
+      const networksJson = (filesMock.write as jest.Mock).mock.calls[1][1] as string;
+      expect(JSON.parse(networksJson).networks).toHaveLength(0);
+    });
+
     it('should save with the bitcoin node in the compose file', () => {
       dockerService.saveComposeFile(network);
       expect(filesMock.write).toHaveBeenCalledWith(
@@ -375,8 +413,12 @@ describe('DockerService', () => {
       );
     });
 
-    it('should save a list of networks to disk', () => {
-      dockerService.saveNetworks({ version: '0.1.0', networks: [network], charts: {} });
+    it('should save a list of networks to disk', async () => {
+      await dockerService.saveNetworks({
+        version: '0.1.0',
+        networks: [network],
+        charts: {},
+      });
       expect(filesMock.write).toHaveBeenCalledWith(
         expect.stringContaining(join('networks', 'networks.json')),
         expect.stringContaining(`"name": "${network.name}"`),
