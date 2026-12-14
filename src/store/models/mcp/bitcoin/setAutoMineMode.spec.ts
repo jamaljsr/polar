@@ -1,4 +1,5 @@
 import { createStore } from 'easy-peasy';
+import { Status } from 'shared/types';
 import { AutoMineMode } from 'types';
 import { bitcoinServiceMock, createMockRootModel, injections } from 'utils/tests';
 
@@ -61,6 +62,7 @@ describe('MCP model > setAutoMineMode', () => {
     });
 
     const network = store.getState().network.networks[0];
+    store.getActions().network.setStatus({ id: network.id, status: Status.Started });
     const result = await store.getActions().mcp.setAutoMineMode({
       networkId: network.id,
       mode: AutoMineMode.Auto30s,
@@ -86,6 +88,7 @@ describe('MCP model > setAutoMineMode', () => {
     });
 
     const network = store.getState().network.networks[0];
+    store.getActions().network.setStatus({ id: network.id, status: Status.Started });
     const result = await store.getActions().mcp.setAutoMineMode({
       networkId: network.id,
       mode: AutoMineMode.Auto1m,
@@ -111,6 +114,7 @@ describe('MCP model > setAutoMineMode', () => {
     });
 
     const network = store.getState().network.networks[0];
+    store.getActions().network.setStatus({ id: network.id, status: Status.Started });
     const result = await store.getActions().mcp.setAutoMineMode({
       networkId: network.id,
       mode: AutoMineMode.Auto5m,
@@ -136,6 +140,7 @@ describe('MCP model > setAutoMineMode', () => {
     });
 
     const network = store.getState().network.networks[0];
+    store.getActions().network.setStatus({ id: network.id, status: Status.Started });
     const result = await store.getActions().mcp.setAutoMineMode({
       networkId: network.id,
       mode: AutoMineMode.Auto10m,
@@ -162,6 +167,7 @@ describe('MCP model > setAutoMineMode', () => {
     });
 
     const { id } = store.getState().network.networks[0];
+    store.getActions().network.setStatus({ id, status: Status.Started });
 
     const { setAutoMineMode } = store.getActions().mcp;
 
@@ -202,6 +208,7 @@ describe('MCP model > setAutoMineMode', () => {
     });
 
     const { id } = store.getState().network.networks[0];
+    store.getActions().network.setStatus({ id, status: Status.Started });
 
     let releaseSave!: () => void;
     (injections.dockerService.saveNetworks as jest.Mock).mockImplementationOnce(
@@ -258,6 +265,7 @@ describe('MCP model > setAutoMineMode', () => {
     });
 
     const { id } = store.getState().network.networks[0];
+    store.getActions().network.setStatus({ id, status: Status.Started });
     const saveNetworksMock = injections.dockerService.saveNetworks as jest.Mock;
     saveNetworksMock.mockClear();
 
@@ -275,6 +283,33 @@ describe('MCP model > setAutoMineMode', () => {
       .mcp.setAutoMineMode({ networkId: id, mode: AutoMineMode.AutoOff });
 
     jest.useRealTimers();
+  });
+
+  it('should throw error when enabling on a network that is not started', async () => {
+    await store.getActions().network.addNetwork({
+      name: 'test-network',
+      description: 'Test',
+      lndNodes: 1,
+      clightningNodes: 0,
+      eclairNodes: 0,
+      bitcoindNodes: 1,
+      tapdNodes: 0,
+      litdNodes: 0,
+      customNodes: {},
+      manualMineCount: 6,
+    });
+
+    const { id } = store.getState().network.networks[0];
+
+    await expect(
+      store
+        .getActions()
+        .mcp.setAutoMineMode({ networkId: id, mode: AutoMineMode.Auto30s }),
+    ).rejects.toThrow('is currently Stopped. It must be Started.');
+
+    const { networks, autoMiners } = store.getState().network;
+    expect(networks[0].autoMineMode).toBe(AutoMineMode.AutoOff);
+    expect(autoMiners[id]).toBeUndefined();
   });
 
   it('should throw error when networkId is missing', async () => {

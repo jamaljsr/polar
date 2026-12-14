@@ -1188,6 +1188,9 @@ const networkModel: NetworkModel = {
 
     const { bitcoin } = getStoreActions();
     const node = network.nodes.bitcoin[0];
+    // skip this block if the node isn't running, since another network's node may be
+    // using the same RPC port
+    if (node?.status !== Status.Started) return;
 
     actions.setMiningState({ id, mining: true });
 
