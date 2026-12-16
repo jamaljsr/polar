@@ -2038,6 +2038,9 @@ describe('Network model', () => {
       const { addNetwork } = store.getActions().network;
       await addNetwork(addNetworkArgs);
       const { networks } = store.getState().network;
+      store
+        .getActions()
+        .network.setStatus({ id: networks[0].id, status: Status.Started });
 
       await store
         .getActions()
@@ -2054,6 +2057,33 @@ describe('Network model', () => {
       // the call count is not incremented
       expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(2);
 
+      jest.useRealTimers();
+    });
+
+    it('should only autoMine blocks while the bitcoin node is started', async () => {
+      jest.useFakeTimers();
+
+      const { addNetwork, autoMine, setStatus } = store.getActions().network;
+      await addNetwork(addNetworkArgs);
+      const { id, nodes } = firstNetwork();
+      const only = nodes.bitcoin[0].name;
+
+      await autoMine({ id, mode: AutoMineMode.Auto30s });
+      jest.advanceTimersByTime(30000);
+      expect(bitcoinServiceMock.mine).not.toHaveBeenCalled();
+      expect(store.getState().network.autoMiners[id].mining).toBe(false);
+
+      // mining begins once the node is running
+      setStatus({ id, status: Status.Started, only });
+      jest.advanceTimersByTime(30000);
+      expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(1);
+
+      // mining pauses when just the node is stopped
+      setStatus({ id, status: Status.Stopped, only });
+      jest.advanceTimersByTime(30000);
+      expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(1);
+
+      await autoMine({ id, mode: AutoMineMode.AutoOff });
       jest.useRealTimers();
     });
 
@@ -2075,13 +2105,14 @@ describe('Network model', () => {
       const { id } = firstNetwork();
 
       await autoMine({ id, mode: AutoMineMode.Auto30s });
+      const { timer } = store.getState().network.autoMiners[id];
+      expect(timer).toBeDefined();
 
-      jest.advanceTimersByTime(30000);
-      expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(1);
+      const clearSpy = jest.spyOn(window, 'clearInterval');
       await remove(id);
-      jest.advanceTimersByTime(60000);
 
-      expect(bitcoinServiceMock.mine).toHaveBeenCalledTimes(1);
+      expect(clearSpy).toHaveBeenCalledWith(timer);
+      clearSpy.mockRestore();
       expect(store.getState().network.autoMiners[id]).toBeUndefined();
 
       jest.useRealTimers();

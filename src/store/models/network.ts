@@ -1188,6 +1188,9 @@ const networkModel: NetworkModel = {
 
     const { bitcoin } = getStoreActions();
     const node = network.nodes.bitcoin[0];
+    // skip this block if the node isn't running, since another network's node may be
+    // using the same RPC port
+    if (node?.status !== Status.Started) return;
 
     actions.setMiningState({ id, mining: true });
 
@@ -1231,10 +1234,11 @@ const networkModel: NetworkModel = {
       }
 
       actions.setAutoMineMode({ id, mode });
-
-      // persist after updating the state so the saved network has the new mode
-      await actions.save();
     }
+
+    // persist after updating the state so the saved network has the new mode. Always save,
+    // even if the mode didn't change, so that retrying after a failed save will persist it
+    await actions.save();
   }),
   renameNode: thunk(
     async (actions, { node, newName }, { getState, injections, getStoreActions }) => {
