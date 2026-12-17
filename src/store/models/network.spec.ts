@@ -15,6 +15,7 @@ import * as asyncUtil from 'utils/async';
 import { initChartFromNetwork } from 'utils/chart';
 import {
   defaultRepoState,
+  dockerConfigs,
   FORCE_CLOSE_WAIT_TIMEOUT,
   SEED_RESTORE_RECOVERY_WINDOW,
 } from 'utils/constants';
@@ -306,6 +307,31 @@ describe('Network model', () => {
       const { lightning } = firstNetwork().nodes;
       expect(lightning[5].docker.image).toBe(testCustomImages[0].dockerImage);
       expect(lightning[5].docker.command).toBe(testCustomImages[0].command);
+    });
+
+    it('should ignore a custom image command saved from before the data dir flags', async () => {
+      // custom images created before the fix store the previous default command
+      const previousDefault = dockerConfigs.LND.command.replace(
+        '\n  --lnddir=/home/lnd/.lnd',
+        '',
+      );
+      const settings = {
+        nodeImages: {
+          managed: [],
+          custom: [{ ...testCustomImages[0], command: previousDefault }],
+        },
+      };
+      store.getActions().app.setSettings(settings);
+      const payload = {
+        id: firstNetwork().id,
+        type: 'LND',
+        version: lndLatest,
+        customId: '123',
+      };
+      store.getActions().network.addNode(payload);
+      const { lightning } = firstNetwork().nodes;
+      expect(lightning[5].docker.image).toBe(testCustomImages[0].dockerImage);
+      expect(lightning[5].docker.command).toBe('');
     });
 
     it('should add a c-lightning custom node', async () => {
