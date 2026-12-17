@@ -10,8 +10,8 @@ import {
   Status,
   TapdNode,
 } from 'shared/types';
-import { Network } from 'types';
-import { defaultRepoState } from './constants';
+import { CustomImage, Network } from 'types';
+import { defaultRepoState, dockerConfigs } from './constants';
 import {
   createBitcoindNetworkNode,
   createCLightningNetworkNode,
@@ -20,6 +20,7 @@ import {
   createNetwork,
   createTapdNetworkNode,
   getCLightningFilePaths,
+  getCustomImageCommand,
   getImageCommand,
   getInvoicePayload,
   getLndFilePaths,
@@ -131,6 +132,57 @@ describe('Network Utils', () => {
 
     it('should thrown an error if the image was not found', () => {
       expect(() => getImageCommand(testManagedImages, 'LND', 'invalid')).toThrow();
+    });
+  });
+
+  describe('getCustomImageCommand', () => {
+    const customImage = (implementation: NodeImplementation, command: string) =>
+      ({
+        id: '1',
+        name: 'My Custom Image',
+        implementation,
+        dockerImage: 'my-image:latest',
+        command,
+      } as CustomImage);
+
+    const previousDefaults: [NodeImplementation, string[]][] = [
+      ['bitcoind', ['-datadir=/home/bitcoin/.bitcoin']],
+      ['LND', ['--lnddir=/home/lnd/.lnd']],
+      ['c-lightning', ['--lightning-dir=/home/clightning/.lightning']],
+      ['tapd', ['--tapddir=/home/tap/.tapd']],
+      [
+        'litd',
+        [
+          '--lit-dir=/home/litd/.lit',
+          '--lnd.lnddir=/home/litd/.lnd',
+          '--taproot-assets.tapddir=/home/litd/.tapd',
+        ],
+      ],
+    ];
+
+    it('should keep a user-edited command', () => {
+      expect(getCustomImageCommand(customImage('LND', 'lnd --custom-flag'))).toBe(
+        'lnd --custom-flag',
+      );
+    });
+
+    it('should drop a saved copy of the current default command', () => {
+      previousDefaults.forEach(([impl]) => {
+        expect(
+          getCustomImageCommand(customImage(impl, dockerConfigs[impl].command)),
+        ).toBe('');
+      });
+    });
+
+    it('should drop a saved copy of the default from before the data dir flags', () => {
+      previousDefaults.forEach(([impl, flags]) => {
+        const previous = flags.reduce(
+          (command, flag) => command.replace(`\n  ${flag}`, ''),
+          dockerConfigs[impl].command,
+        );
+        expect(previous).not.toBe(dockerConfigs[impl].command);
+        expect(getCustomImageCommand(customImage(impl, previous))).toBe('');
+      });
     });
   });
 
@@ -515,6 +567,60 @@ describe('Network Utils', () => {
           `This network does not contain a LND v${compatibleLnd} (or higher) node which is required for tapd v${latest}`,
         ),
       );
+    });
+  });
+
+  describe('createNetwork', () => {
+    it('should ignore custom image commands saved from before the data dir flags', () => {
+      const previousBitcoind = dockerConfigs.bitcoind.command.replace(
+        '\n  -datadir=/home/bitcoin/.bitcoin',
+        '',
+      );
+      const previousLnd = dockerConfigs.LND.command.replace(
+        '\n  --lnddir=/home/lnd/.lnd',
+        '',
+      );
+      const customImages: { image: CustomImage; count: number }[] = [
+        {
+          image: {
+            id: '1',
+            name: 'Custom bitcoind',
+            implementation: 'bitcoind',
+            dockerImage: 'my-bitcoind:latest',
+            command: previousBitcoind,
+          },
+          count: 1,
+        },
+        {
+          image: {
+            id: '2',
+            name: 'Custom LND',
+            implementation: 'LND',
+            dockerImage: 'my-lnd:latest',
+            command: previousLnd,
+          },
+          count: 1,
+        },
+      ];
+      const network = createNetwork({
+        id: 1,
+        name: 'custom-network',
+        description: '',
+        lndNodes: 0,
+        clightningNodes: 0,
+        eclairNodes: 0,
+        bitcoindNodes: 0,
+        tapdNodes: 0,
+        litdNodes: 0,
+        repoState: defaultRepoState,
+        managedImages: testManagedImages,
+        customImages,
+        manualMineCount: 6,
+      });
+      expect(network.nodes.bitcoin[0].docker.image).toBe('my-bitcoind:latest');
+      expect(network.nodes.bitcoin[0].docker.command).toBe('');
+      expect(network.nodes.lightning[0].docker.image).toBe('my-lnd:latest');
+      expect(network.nodes.lightning[0].docker.command).toBe('');
     });
   });
 
