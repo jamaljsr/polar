@@ -504,7 +504,10 @@ export const createNetwork = (config: {
     .filter(i => i.image.implementation === 'bitcoind')
     .forEach(i => {
       const version = repoState.images.bitcoind.latest;
-      const docker = { image: i.image.dockerImage, command: i.image.command };
+      const docker = {
+        image: i.image.dockerImage,
+        command: getCustomImageCommand(i.image),
+      };
       range(i.count).forEach(() => {
         bitcoin.push(
           createBitcoindNetworkNode(
@@ -544,7 +547,7 @@ export const createNetwork = (config: {
     .filter(i => ['LND', 'c-lightning', 'eclair'].includes(i.image.implementation))
     .forEach(({ image, count }) => {
       const { latest, compatibility } = repoState.images.LND;
-      const docker = { image: image.dockerImage, command: image.command };
+      const docker = { image: image.dockerImage, command: getCustomImageCommand(image) };
       const createFunc =
         image.implementation === 'LND'
           ? createLndNetworkNode
@@ -737,6 +740,37 @@ export const getDefaultCommand = (
   }
 
   return command;
+};
+
+/**
+ * Data directory flags in the default commands, as added in #1402. Custom images
+ * created before that still carry the previous default as their saved command.
+ */
+const DATA_DIR_FLAGS: Partial<Record<NodeImplementation, string[]>> = {
+  bitcoind: ['-datadir=/home/bitcoin/.bitcoin'],
+  LND: ['--lnddir=/home/lnd/.lnd'],
+  'c-lightning': ['--lightning-dir=/home/clightning/.lightning'],
+  tapd: ['--tapddir=/home/tap/.tapd'],
+  litd: [
+    '--lit-dir=/home/litd/.lit',
+    '--lnd.lnddir=/home/litd/.lnd',
+    '--taproot-assets.tapddir=/home/litd/.tapd',
+  ],
+};
+
+/**
+ * Returns the command to give a node created from a custom image. A saved
+ * command that is the current default, or the default from before the data
+ * directory flags were added, is dropped (empty string) so `getDefaultCommand`
+ * applies the current default instead of a stale copy.
+ */
+export const getCustomImageCommand = (image: CustomImage): string => {
+  const current = dockerConfigs[image.implementation].command;
+  const previous = (DATA_DIR_FLAGS[image.implementation] || []).reduce(
+    (command, flag) => command.replace(`\n  ${flag}`, ''),
+    current,
+  );
+  return image.command === current || image.command === previous ? '' : image.command;
 };
 
 /**

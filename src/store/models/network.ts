@@ -35,6 +35,7 @@ import {
   createNetwork,
   createTapdNetworkNode,
   filterCompatibleBackends,
+  getCustomImageCommand,
   getMissingImages,
   getOpenPorts,
   importNetworkFromZip,
@@ -411,7 +412,7 @@ const networkModel: NetworkModel = {
         const customNode = settings.nodeImages.custom.find(n => n.id === customId);
         if (customNode) {
           docker.image = customNode.dockerImage;
-          docker.command = customNode.command;
+          docker.command = getCustomImageCommand(customNode);
         }
       } else {
         const nodeImage = settings.nodeImages.managed.find(
