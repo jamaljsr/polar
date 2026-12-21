@@ -248,7 +248,7 @@ describe('MCP model > restartNode', () => {
 
     expect(result.success).toBe(true);
     expect(result.message).toBe(`Node "${nodeName}" restarted successfully`);
-    expect(toggleNodeSpy).toHaveBeenCalledTimes(2);
+    expect(toggleNodeSpy).toHaveBeenCalledTimes(1);
 
     toggleNodeSpy.mockRestore();
   });
@@ -388,5 +388,89 @@ describe('MCP model > restartNode', () => {
     ).rejects.toThrow(
       `Cannot restart node "${nodeName}". Node is currently Stopping. Only Started or Error nodes can be restarted.`,
     );
+  });
+
+  describe('async restart status', () => {
+    const setup = async () => {
+      await store.getActions().network.addNetwork({
+        name: 'test-network',
+        description: 'Test',
+        lndNodes: 0,
+        clightningNodes: 0,
+        eclairNodes: 0,
+        bitcoindNodes: 1,
+        tapdNodes: 0,
+        litdNodes: 0,
+        customNodes: {},
+        manualMineCount: 6,
+      });
+
+      const network = store.getState().network.networks[0];
+      network.nodes.bitcoin[0].status = Status.Started;
+
+      return { networkId: network.id, nodeName: network.nodes.bitcoin[0].name };
+    };
+
+    const getNode = (networkId: number, nodeName: string) => {
+      const network = store.getState().network.networks.find(n => n.id === networkId);
+
+      return [
+        ...network!.nodes.bitcoin,
+        ...network!.nodes.lightning,
+        ...network!.nodes.tap,
+      ].find(n => n.name === nodeName)!;
+    };
+
+    it('should reject with errorMsg when restarted node becomes Error', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+      spy.mockImplementation(async node => {
+        const current = getNode(node.networkId, node.name);
+
+        if (current.status === Status.Started) {
+          current.status = Status.Stopped;
+        } else {
+          current.status = Status.Starting;
+
+          setTimeout(() => {
+            const updated = getNode(node.networkId, node.name);
+            updated.status = Status.Error;
+            updated.errorMsg = 'restart failed';
+          }, 25);
+        }
+      });
+
+      await expect(
+        store.getActions().mcp.restartNode({ networkId, nodeName }),
+      ).rejects.toThrow(`Failed to restart "${nodeName}": restart failed`);
+
+      spy.mockRestore();
+    });
+
+    it('should return Locked status with locked message', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+
+      spy.mockImplementation(async node => {
+        const current = getNode(node.networkId, node.name);
+        current.status =
+          current.status === Status.Started ? Status.Stopped : Status.Locked;
+      });
+
+      const result = await store.getActions().mcp.restartNode({
+        networkId,
+        nodeName,
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.nodeStatus).toBe(Status.Locked);
+      expect(result.message).toBe(
+        `Node "${nodeName}" restarted but its wallet is locked. Unlock or initialize the wallet before using the node.`,
+      );
+
+      spy.mockRestore();
+    });
   });
 });
