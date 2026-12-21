@@ -51,6 +51,26 @@ const { l } = prefixTranslation('store.models.network');
 const unlockPollers: { [key: string]: NodeJS.Timeout } = {};
 const resumingNodes = new Set<string>();
 
+const nodeOperationQueues: Record<number, Promise<unknown>> = {};
+
+const withNodeOperationLock = <T>(
+  networkId: number,
+  operation: () => Promise<T>,
+): Promise<T> => {
+  const previous = nodeOperationQueues[networkId] ?? Promise.resolve();
+  const chained = previous.catch(() => undefined).then(operation);
+  const tracked = chained
+    .catch(() => undefined)
+    .finally(() => {
+      if (nodeOperationQueues[networkId] === tracked) {
+        delete nodeOperationQueues[networkId];
+      }
+    });
+
+  nodeOperationQueues[networkId] = tracked;
+  return chained;
+};
+
 const pollerKey = (node: CommonNode) => `n${node.networkId}-${node.name}`;
 
 const deriveNetworkStatus = (network: Network): Status => {
@@ -912,89 +932,101 @@ const networkModel: NetworkModel = {
   }),
   toggleNode: thunk(async (actions, node, { getState, injections, getStoreActions }) => {
     const { networkId } = node;
-    let network = getState().networks.find(n => n.id === networkId);
-    if (!network) throw new Error(l('networkByIdErr', { networkId }));
     const only = node.name;
 
-    const syncNetworkStatus = () => {
-      const current = getState().networks.find(n => n.id === networkId) as Network;
-      const status = deriveNetworkStatus(current);
+    return withNodeOperationLock(networkId, async () => {
+      let network = getState().networks.find(n => n.id === networkId);
+      if (!network) throw new Error(l('networkByIdErr', { networkId }));
 
-      if (current.status !== status) {
-        // set the right status for the targeted network
-        actions.setStatus({ id: networkId, status, all: false });
-      }
-    };
+      const fresh = [
+        ...network.nodes.bitcoin,
+        ...network.nodes.lightning,
+        ...network.nodes.tap,
+      ].find(n => n.name === only);
 
-    if (node.status === Status.Stopped || node.status === Status.Error) {
-      // start the node container
-      actions.setStatus({ id: network.id, status: Status.Starting, only });
-      syncNetworkStatus();
-      // make sure the node ports are available
-      const ports = await getOpenPorts(network);
+      if (fresh) node = fresh;
 
-      try {
-        if (ports) {
-          // at least one port was updated. save the network & composeFile
-          actions.updateNodePorts({ id: node.networkId, ports });
-          // re-fetch the network with the updated ports
-          network = getState().networks.find(n => n.id === networkId) as Network;
-          // re-fetch the node so monitorStartup uses the updated ports, not the stale ones
-          const updatedNode = [
-            ...network.nodes.lightning,
-            ...network.nodes.bitcoin,
-            ...network.nodes.tap,
-          ].find(n => n.name === node.name);
-          if (updatedNode) node = updatedNode;
-          await actions.save();
-          await injections.dockerService.saveComposeFile(network);
+      const syncNetworkStatus = () => {
+        const current = getState().networks.find(n => n.id === networkId) as Network;
+        const status = deriveNetworkStatus(current);
+
+        if (current.status !== status) {
+          // set the right status for the targeted network
+          actions.setStatus({ id: networkId, status, all: false });
         }
+      };
 
-        await injections.dockerService.startNode(network, node);
-      } catch (error: any) {
-        actions.setStatus({ id: network.id, status: Status.Error, only, error });
+      if (node.status === Status.Stopped || node.status === Status.Error) {
+        // start the node container
+        actions.setStatus({ id: network.id, status: Status.Starting, only });
         syncNetworkStatus();
-        throw error;
-      }
+        // make sure the node ports are available
+        const ports = await getOpenPorts(network);
 
-      const current = getState().networks.find(n => n.id === networkId);
-      if (current?.status === Status.Starting) {
-        actions.setStatus({ id: networkId, status: Status.Started, all: false });
-      }
-      actions.monitorStartup([node]);
-    } else if (node.status === Status.Started || node.status === Status.Locked) {
-      // stop the node container
-      actions.setStatus({ id: network.id, status: Status.Stopping, only });
-      syncNetworkStatus();
-      try {
-        await injections.dockerService.stopNode(network, node);
-      } catch (error: any) {
-        actions.setStatus({ id: network.id, status: Status.Error, only, error });
-        syncNetworkStatus();
-        throw error;
-      }
-
-      actions.setStatus({ id: network.id, status: Status.Stopped, only });
-
-      const current = getState().networks.find(n => n.id === networkId) as Network;
-      if (deriveNetworkStatus(current) === Status.Stopped) {
         try {
-          if (current.simulation && current.simulation.status !== Status.Stopped) {
-            await actions.stopSimulation({ id: networkId });
+          if (ports) {
+            // at least one port was updated. save the network & composeFile
+            actions.updateNodePorts({ id: node.networkId, ports });
+            // re-fetch the network with the updated ports
+            network = getState().networks.find(n => n.id === networkId) as Network;
+            // re-fetch the node so monitorStartup uses the updated ports, not the stale ones
+            const updatedNode = [
+              ...network.nodes.lightning,
+              ...network.nodes.bitcoin,
+              ...network.nodes.tap,
+            ].find(n => n.name === node.name);
+            if (updatedNode) node = updatedNode;
+            await actions.save();
+            await injections.dockerService.saveComposeFile(network);
           }
-          await injections.dockerService.stop(
-            getState().networks.find(n => n.id === networkId) as Network,
-          );
+
+          await injections.dockerService.startNode(network, node);
         } catch (error: any) {
-          actions.setStatus({ id: networkId, status: Status.Error, all: false, error });
+          actions.setStatus({ id: network.id, status: Status.Error, only, error });
+          syncNetworkStatus();
           throw error;
         }
+
+        const current = getState().networks.find(n => n.id === networkId);
+        if (current?.status === Status.Starting) {
+          actions.setStatus({ id: networkId, status: Status.Started, all: false });
+        }
+        actions.monitorStartup([node]);
+      } else if (node.status === Status.Started || node.status === Status.Locked) {
+        // stop the node container
+        actions.setStatus({ id: network.id, status: Status.Stopping, only });
+        syncNetworkStatus();
+        try {
+          await injections.dockerService.stopNode(network, node);
+        } catch (error: any) {
+          actions.setStatus({ id: network.id, status: Status.Error, only, error });
+          syncNetworkStatus();
+          throw error;
+        }
+
+        actions.setStatus({ id: network.id, status: Status.Stopped, only });
+
+        const current = getState().networks.find(n => n.id === networkId) as Network;
+        if (deriveNetworkStatus(current) === Status.Stopped) {
+          try {
+            if (current.simulation && current.simulation.status !== Status.Stopped) {
+              await actions.stopSimulation({ id: networkId });
+            }
+            await injections.dockerService.stop(
+              getState().networks.find(n => n.id === networkId) as Network,
+            );
+          } catch (error: any) {
+            actions.setStatus({ id: networkId, status: Status.Error, all: false, error });
+            throw error;
+          }
+        }
+        syncNetworkStatus();
+        // clear cached RPC data
+        getStoreActions().app.clearAppCache();
       }
-      syncNetworkStatus();
-      // clear cached RPC data
-      getStoreActions().app.clearAppCache();
-    }
-    await actions.save();
+
+      await actions.save();
+    });
   }),
   monitorStartup: thunk(
     async (actions, nodes, { injections, getStoreState, getStoreActions }) => {

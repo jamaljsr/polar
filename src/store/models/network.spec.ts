@@ -1197,6 +1197,63 @@ describe('Network model', () => {
       await expect(toggleNode(firstNode())).rejects.toThrow('sim stop failed');
       expect(firstNetwork().status).toBe(Status.Error);
     });
+
+    it('should serialize a concurrent start with last-node cleanup', async () => {
+      const { setStatus, toggleNode } = store.getActions().network;
+      const id = firstNetwork().id;
+      setStatus({ id, status: Status.Started, all: false });
+      setStatus({ id, status: Status.Started, only: firstNode().name });
+      setSimulation(Status.Started);
+
+      const order: string[] = [];
+      let finishSimStop!: () => void;
+      const simStopped = new Promise<void>(resolve => (finishSimStop = resolve));
+      (injections.dockerService.stopSimulation as jest.Mock).mockImplementation(
+        async () => {
+          order.push('sim-stop');
+          await simStopped;
+        },
+      );
+      (injections.dockerService.stop as jest.Mock).mockImplementation(async () => {
+        order.push('compose-down');
+      });
+      (injections.dockerService.startNode as jest.Mock).mockImplementation(async () => {
+        order.push('compose-up');
+      });
+
+      const toStop = firstNode();
+      const toStart = firstNetwork().nodes.lightning[1];
+
+      const stopping = toggleNode(toStop);
+      await waitFor(() => {
+        expect(injections.dockerService.stopSimulation).toHaveBeenCalled();
+      });
+
+      const starting = toggleNode(toStart);
+      expect(injections.dockerService.startNode).not.toHaveBeenCalled();
+
+      finishSimStop();
+      await Promise.all([stopping, starting]);
+
+      expect(order.indexOf('compose-down')).toBeLessThan(order.indexOf('compose-up'));
+      expect(injections.dockerService.stop).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(firstNetwork().nodes.lightning[1].status).toBe(Status.Started);
+      });
+    });
+
+    it('should release the network lock after a failed operation', async () => {
+      (injections.dockerService.startNode as jest.Mock).mockRejectedValueOnce(
+        new Error('failed to release the network'),
+      );
+      const { toggleNode } = store.getActions().network;
+
+      await expect(toggleNode(firstNode())).rejects.toThrow(
+        'failed to release the network',
+      );
+      await expect(toggleNode(firstNode())).resolves.toBeUndefined();
+      expect(injections.dockerService.startNode).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('TAP network', () => {
