@@ -945,6 +945,22 @@ describe('Network model', () => {
   describe('Toggle Node', () => {
     const firstNode = () => firstNetwork().nodes.lightning[0];
 
+    const setSimulation = (status: Status) => {
+      const net = firstNetwork();
+      net.simulation = {
+        activity: [
+          {
+            id: 0,
+            source: net.nodes.lightning[0].name,
+            destination: net.nodes.lightning[1].name,
+            intervalSecs: 10,
+            amountMsat: 1000000,
+          },
+        ],
+        status,
+      };
+    };
+
     beforeEach(() => {
       detectPortMock.mockImplementation(port => Promise.resolve(port));
       const { addNetwork } = store.getActions().network;
@@ -1119,6 +1135,67 @@ describe('Network model', () => {
         expect(firstNode().status).toBe(Status.Error);
         expect(firstNetwork().status).toBe(Status.Error);
       });
+    });
+
+    it('should finish network work before publishing Stopped', async () => {
+      const { setStatus, toggleNode } = store.getActions().network;
+      const id = firstNetwork().id;
+      setStatus({ id, status: Status.Started, all: false });
+      setStatus({ id, status: Status.Started, only: firstNode().name });
+      setSimulation(Status.Started);
+
+      let finishStop!: () => void;
+      const simStopped = new Promise<void>(resolve => (finishStop = resolve));
+      (injections.dockerService.stopSimulation as jest.Mock).mockImplementation(
+        async () => {
+          await simStopped;
+        },
+      );
+
+      const promise = toggleNode(firstNode());
+
+      await waitFor(() => {
+        expect(injections.dockerService.stopSimulation).toHaveBeenCalled();
+      });
+      expect(firstNetwork().status).toBe(Status.Stopping);
+
+      finishStop();
+      await promise;
+
+      expect(firstNetwork().status).toBe(Status.Stopped);
+      expect(firstNetwork().simulation?.status).toBe(Status.Stopped);
+      expect(firstNetwork().simulation).toBeDefined();
+      expect(injections.dockerService.stop).toHaveBeenCalled();
+    });
+
+    it('should not stop simulation when other nodes remain active', async () => {
+      const { setStatus, toggleNode } = store.getActions().network;
+      const id = firstNetwork().id;
+      const [alice, bob] = firstNetwork().nodes.lightning;
+      setStatus({ id, status: Status.Started, all: false });
+      setStatus({ id, status: Status.Started, only: alice.name });
+      setStatus({ id, status: Status.Started, only: bob.name });
+      setSimulation(Status.Started);
+
+      await toggleNode(alice);
+
+      expect(injections.dockerService.stopSimulation).not.toHaveBeenCalled();
+      expect(injections.dockerService.stop).not.toHaveBeenCalled();
+      expect(firstNetwork().status).toBe(Status.Started);
+    });
+
+    it('should set network status to error when stopping network work fails', async () => {
+      const { setStatus, toggleNode } = store.getActions().network;
+      const id = firstNetwork().id;
+      setStatus({ id, status: Status.Started, all: false });
+      setStatus({ id, status: Status.Started, only: firstNode().name });
+      setSimulation(Status.Started);
+      (injections.dockerService.stopSimulation as jest.Mock).mockRejectedValueOnce(
+        new Error('sim stop failed'),
+      );
+
+      await expect(toggleNode(firstNode())).rejects.toThrow('sim stop failed');
+      expect(firstNetwork().status).toBe(Status.Error);
     });
   });
 

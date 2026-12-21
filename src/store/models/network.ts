@@ -975,6 +975,21 @@ const networkModel: NetworkModel = {
       }
 
       actions.setStatus({ id: network.id, status: Status.Stopped, only });
+
+      const current = getState().networks.find(n => n.id === networkId) as Network;
+      if (deriveNetworkStatus(current) === Status.Stopped) {
+        try {
+          if (current.simulation && current.simulation.status !== Status.Stopped) {
+            await actions.stopSimulation({ id: networkId });
+          }
+          await injections.dockerService.stop(
+            getState().networks.find(n => n.id === networkId) as Network,
+          );
+        } catch (error: any) {
+          actions.setStatus({ id: networkId, status: Status.Error, all: false, error });
+          throw error;
+        }
+      }
       syncNetworkStatus();
       // clear cached RPC data
       getStoreActions().app.clearAppCache();
