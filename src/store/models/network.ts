@@ -899,7 +899,8 @@ const networkModel: NetworkModel = {
       n =>
         n.status === Status.Started ||
         n.status === Status.Stopping ||
-        n.status === Status.Locked,
+        n.status === Status.Locked ||
+        n.status === Status.Error,
     );
     if (networks.length === 0) {
       ipcRenderer.send('docker-shut-down');
@@ -912,7 +913,8 @@ const networkModel: NetworkModel = {
         n =>
           n.status === Status.Started ||
           n.status === Status.Stopping ||
-          n.status === Status.Locked,
+          n.status === Status.Locked ||
+          n.status === Status.Error,
       );
       if (networks.length === 0) {
         await actions.save();
