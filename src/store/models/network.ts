@@ -988,6 +988,16 @@ const networkModel: NetworkModel = {
       const network = getStoreState().network.networks.find(n => n.id === id);
       if (!network) throw new Error(l('networkByIdErr', { networkId: id }));
 
+      const syncNetworkStatus = () => {
+        const current = getStoreState().network.networks.find(n => n.id === id);
+        if (!current) return;
+        const status = deriveNetworkStatus(current);
+
+        if (current.status !== status) {
+          actions.setStatus({ id, status, all: false });
+        }
+      };
+
       // once a node is found to be Locked, keep polling its wallet state in the
       // background so the UI notices if it gets unlocked outside of Polar
       const pollForExternalUnlock = (ln: LndNode) => {
@@ -1027,6 +1037,7 @@ const networkModel: NetworkModel = {
 
       const lnNodesOnline: Promise<void>[] = [];
       const btcNodesOnline: Promise<void>[] = [];
+      const tapNodesOnline: Promise<void>[] = [];
       for (const node of nodes) {
         // wait for lnd nodes to come online before updating their status
         if (node.type === 'lightning') {
@@ -1082,7 +1093,7 @@ const networkModel: NetworkModel = {
           btcNodesOnline.push(promise);
         } else if (node.type === 'tap') {
           const tap = node as TapNode;
-          injections.tapFactory
+          const promise = injections.tapFactory
             .getService(tap)
             .waitUntilOnline(tap)
             .then(async () => {
@@ -1091,6 +1102,7 @@ const networkModel: NetworkModel = {
             .catch(error =>
               actions.setStatus({ id, status: Status.Error, only: tap.name, error }),
             );
+          tapNodesOnline.push(promise);
         }
       }
       // after all bitcoin nodes are online, mine one block so that Eclair nodes will start
@@ -1114,6 +1126,12 @@ const networkModel: NetworkModel = {
           })
           .catch(e => info('Failed to connect all LN peers', e));
       }
+
+      if (tapNodesOnline.length) {
+        await Promise.all(tapNodesOnline);
+      }
+
+      syncNetworkStatus();
     },
   ),
   rename: thunk(async (actions, { id, name, description }, { getState }) => {

@@ -1106,6 +1106,20 @@ describe('Network model', () => {
         expect.objectContaining({ name: originalName }),
       );
     });
+
+    it('should set network status to error when node readiness fails after docker start', async () => {
+      lightningServiceMock.waitUntilOnline.mockRejectedValue(
+        new Error('readiness failed'),
+      );
+      const { toggleNode } = store.getActions().network;
+
+      await toggleNode(firstNode());
+
+      await waitFor(() => {
+        expect(firstNode().status).toBe(Status.Error);
+        expect(firstNetwork().status).toBe(Status.Error);
+      });
+    });
   });
 
   describe('TAP network', () => {
@@ -1423,6 +1437,18 @@ describe('Network model', () => {
           .forEach(n => expect(n.status).toBe(Status.Started));
       });
       jest.useRealTimers();
+    });
+
+    it('should recompute network status when bitcoin readiness fails', async () => {
+      bitcoinServiceMock.waitUntilOnline.mockRejectedValue(new Error('readiness failed'));
+      const { monitorStartup, setStatus } = store.getActions().network;
+      const btc = firstNetwork().nodes.bitcoin[0];
+      setStatus({ id: btc.networkId, status: Status.Starting, only: btc.name });
+
+      await monitorStartup([btc]);
+
+      expect(firstNetwork().nodes.bitcoin[0].status).toBe(Status.Error);
+      expect(firstNetwork().status).toBe(Status.Error);
     });
   });
 
