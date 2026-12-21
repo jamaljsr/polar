@@ -73,3 +73,6 @@ export const toJSON = (data: any): string => {
     2,
   );
 };
+
+// shared execution Tool timeout value
+export const EXEC_TOOL_TIMEOUT = 140_000;
