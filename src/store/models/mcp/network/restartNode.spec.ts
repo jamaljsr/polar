@@ -473,6 +473,37 @@ describe('MCP model > restartNode', () => {
       spy.mockRestore();
     });
 
+    it('should throw when the restarted node ends in a terminal status other than Started', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+      spy.mockImplementation(async node => {
+        // first call stops the Started node; second call leaves it Stopped
+        getNode(node.networkId, node.name).status = Status.Stopped;
+      });
+
+      await expect(
+        store.getActions().mcp.restartNode({ networkId, nodeName }),
+      ).rejects.toThrow(`Node "${nodeName}" did not restart. Current status is Stopped`);
+
+      spy.mockRestore();
+    });
+
+    it('should reject without a suffix when the node becomes Error without errorMsg', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+      spy.mockImplementation(async node => {
+        getNode(node.networkId, node.name).status = Status.Error;
+      });
+
+      await expect(
+        store.getActions().mcp.restartNode({ networkId, nodeName }),
+      ).rejects.toThrow(new RegExp(`^Failed to restart "${nodeName}"$`));
+
+      spy.mockRestore();
+    });
+
     it('should not report success until the bitcoin wallet is created', async () => {
       await store.getActions().network.addNetwork({
         name: 'test-network',

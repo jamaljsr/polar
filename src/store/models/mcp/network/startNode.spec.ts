@@ -436,6 +436,36 @@ describe('MCP model > startNode', () => {
       spy.mockRestore();
     });
 
+    it('should throw when the node ends in a terminal status other than Started', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+      spy.mockImplementation(async node => {
+        getNode(node.networkId, node.name).status = Status.Stopped;
+      });
+
+      await expect(
+        store.getActions().mcp.startNode({ networkId, nodeName }),
+      ).rejects.toThrow(`Node "${nodeName}" did not start. Current status is : Stopped`);
+
+      spy.mockRestore();
+    });
+
+    it('should reject without a suffix when the node becomes Error without errorMsg', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+      spy.mockImplementation(async node => {
+        getNode(node.networkId, node.name).status = Status.Error;
+      });
+
+      await expect(
+        store.getActions().mcp.startNode({ networkId, nodeName }),
+      ).rejects.toThrow(new RegExp(`^Failed to start node "${nodeName}"$`));
+
+      spy.mockRestore();
+    });
+
     it('should reject when startup status never settles', async () => {
       const { networkId, nodeName } = await setup();
 
