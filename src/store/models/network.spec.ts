@@ -955,6 +955,7 @@ describe('Network model', () => {
       const { toggleNode } = store.getActions().network;
       await toggleNode(firstNode());
       expect(firstNode().status).toBe(Status.Started);
+      expect(firstNetwork().status).toBe(Status.Started);
     });
 
     it('should restart node if its currently error', async () => {
@@ -962,6 +963,7 @@ describe('Network model', () => {
       setStatus({ id: firstNetwork().id, status: Status.Error });
       await toggleNode(firstNode());
       expect(firstNode().status).toBe(Status.Started);
+      expect(firstNetwork().status).toBe(Status.Started);
     });
 
     it('should stop node if its currently started', async () => {
@@ -983,6 +985,56 @@ describe('Network model', () => {
       setStatus({ id: firstNetwork().id, status: Status.Stopping });
       await toggleNode(firstNode());
       expect(firstNode().status).toBe(Status.Stopping);
+    });
+
+    it('should set network status to stopped when stoppinf its last active node', async () => {
+      const { setStatus, toggleNode } = store.getActions().network;
+
+      const id = firstNetwork().id;
+      setStatus({ id, status: Status.Started, all: false });
+      setStatus({ id, status: Status.Started, only: firstNode().name });
+
+      await toggleNode(firstNode());
+
+      expect(firstNode().status).toBe(Status.Stopped);
+      expect(firstNetwork().status).toBe(Status.Stopped);
+    });
+
+    it('should keep network started when stopping one of multiple active nodes', async () => {
+      const { setStatus, toggleNode } = store.getActions().network;
+      const id = firstNetwork().id;
+      const [alice, bob] = firstNetwork().nodes.lightning;
+      setStatus({ id, status: Status.Started, all: false });
+      setStatus({ id, status: Status.Started, only: alice.name });
+      setStatus({ id, status: Status.Started, only: bob.name });
+
+      await toggleNode(firstNode());
+
+      expect(firstNode().status).toBe(Status.Stopped);
+      expect(firstNetwork().status).toBe(Status.Started);
+    });
+
+    it('should set network status to error when starting a node fails', async () => {
+      (injections.dockerService.startNode as jest.Mock).mockRejectedValueOnce(
+        new Error('start failed'),
+      );
+      const { toggleNode } = store.getActions().network;
+      await expect(toggleNode(firstNode())).rejects.toThrow('start failed');
+      expect(firstNode().status).toBe(Status.Error);
+      expect(firstNetwork().status).toBe(Status.Error);
+    });
+
+    it('should set network status to error when stopping a node fails', async () => {
+      const { setStatus, toggleNode } = store.getActions().network;
+      const id = firstNetwork().id;
+      setStatus({ id, status: Status.Started, all: false });
+      setStatus({ id, status: Status.Started, only: firstNode().name });
+      (injections.dockerService.stopNode as jest.Mock).mockRejectedValueOnce(
+        new Error('stop failed'),
+      );
+      await expect(toggleNode(firstNode())).rejects.toThrow('stop failed');
+      expect(firstNode().status).toBe(Status.Error);
+      expect(firstNetwork().status).toBe(Status.Error);
     });
 
     it('should fail to toggle a node with an invalid id', async () => {
