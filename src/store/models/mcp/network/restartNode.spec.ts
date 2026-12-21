@@ -1,6 +1,6 @@
 import { createStore } from 'easy-peasy';
 import { Status } from 'shared/types';
-import { createMockRootModel, injections } from 'utils/tests';
+import { bitcoinServiceMock, createMockRootModel, injections } from 'utils/tests';
 
 describe('MCP model > restartNode', () => {
   const rootModel = createMockRootModel();
@@ -471,6 +471,49 @@ describe('MCP model > restartNode', () => {
       );
 
       spy.mockRestore();
+    });
+
+    it('should not report success until the bitcoin wallet is created', async () => {
+      await store.getActions().network.addNetwork({
+        name: 'test-network',
+        description: 'Test',
+        lndNodes: 0,
+        clightningNodes: 0,
+        eclairNodes: 0,
+        bitcoindNodes: 1,
+        tapdNodes: 0,
+        litdNodes: 0,
+        customNodes: {},
+        manualMineCount: 6,
+      });
+
+      const network = store.getState().network.networks[0];
+      network.nodes.bitcoin[0].status = Status.Started;
+      const nodeName = network.nodes.bitcoin[0].name;
+
+      let finishWallet!: () => void;
+      const walletReady = new Promise<void>(resolve => (finishWallet = resolve));
+
+      bitcoinServiceMock.waitUntilOnline.mockResolvedValue();
+      bitcoinServiceMock.connectPeers.mockResolvedValue();
+      bitcoinServiceMock.createDefaultWallet.mockReturnValue(walletReady);
+
+      let settled = false;
+      const resultPromise = store
+        .getActions()
+        .mcp.restartNode({ networkId: network.id, nodeName })
+        .then(result => {
+          settled = true;
+          return result;
+        });
+
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(settled).toBe(false);
+
+      finishWallet();
+      const result = await resultPromise;
+      expect(result.success).toBe(true);
+      expect(result.nodeStatus).toBe(Status.Started);
     });
   });
 });

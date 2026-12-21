@@ -1210,6 +1210,50 @@ describe('Network model', () => {
       await expect(monitorStartup([node])).rejects.toThrow();
     });
 
+    it('should keep a bitcoin node Starting until wallet startup steps finish', async () => {
+      let finishWallet!: () => void;
+      const walletReady = new Promise<void>(resolve => (finishWallet = resolve));
+      bitcoinServiceMock.waitUntilOnline.mockResolvedValue();
+      bitcoinServiceMock.connectPeers.mockResolvedValue();
+      bitcoinServiceMock.createDefaultWallet.mockReturnValue(walletReady);
+
+      const { monitorStartup, setStatus } = store.getActions().network;
+      const network = firstNetwork();
+      const btcNodeName = network.nodes.bitcoin[0].name;
+      setStatus({ id: network.id, status: Status.Starting, only: btcNodeName });
+
+      const promise = monitorStartup(network.nodes.bitcoin);
+
+      await waitFor(() => {
+        expect(bitcoinServiceMock.createDefaultWallet).toHaveBeenCalled();
+      });
+
+      expect(firstNetwork().nodes.bitcoin[0].status).toBe(Status.Starting);
+
+      finishWallet();
+      await promise;
+      expect(firstNetwork().nodes.bitcoin[0].status).toBe(Status.Started);
+    });
+
+    it('should set a bitcoin node to Error when wallet creation fails', async () => {
+      bitcoinServiceMock.waitUntilOnline.mockResolvedValue();
+      bitcoinServiceMock.connectPeers.mockResolvedValue();
+      bitcoinServiceMock.createDefaultWallet.mockRejectedValue(
+        new Error('wallet creation failed'),
+      );
+
+      const { monitorStartup, setStatus } = store.getActions().network;
+      const network = firstNetwork();
+
+      const btcNodeName = network.nodes.bitcoin[0].name;
+      setStatus({ id: network.id, status: Status.Starting, only: btcNodeName });
+
+      await monitorStartup(network.nodes.bitcoin);
+
+      expect(firstNetwork().nodes.bitcoin[0].status).toBe(Status.Error);
+      expect(firstNetwork().nodes.bitcoin[0].errorMsg).toBe('wallet creation failed');
+    });
+
     it('should wait for lightning nodes then connect peers', async () => {
       const { monitorStartup } = store.getActions().network;
       await monitorStartup(firstNetwork().nodes.lightning);
