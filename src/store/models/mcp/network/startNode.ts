@@ -2,7 +2,12 @@ import { info } from 'electron-log';
 import { thunk } from 'easy-peasy';
 import { Status } from 'shared/types';
 import { RootModel } from 'store/models';
-import { findNode, validateNetworkId, validateRequired } from 'store/models/mcp/helpers';
+import {
+  findNode,
+  validateNetworkId,
+  validateRequired,
+  waitForNodeStatus,
+} from 'store/models/mcp/helpers';
 import { McpToolDefinition } from 'store/models/mcp/types';
 import { StoreInjections } from 'types';
 
@@ -74,9 +79,37 @@ export const startNodeTool = thunk<
   // Start the node using toggleNode
   await getStoreActions().network.toggleNode(node);
 
-  // Get the updated node status
-  const updatedNetwork = getStoreState().network.networkById(args.networkId);
-  const updatedNode = findNode(updatedNetwork, args.nodeName);
+  // wait until monitorStartup finishes udpating the node status
+
+  const getUpdatedNode = () =>
+    findNode(getStoreState().network.networkById(args.networkId), args.nodeName);
+
+  const updatedNode = await waitForNodeStatus(getUpdatedNode, args.nodeName);
+
+  if (updatedNode.status === Status.Error) {
+    throw new Error(
+      `Failed to start node "${args.nodeName}"` +
+        (updatedNode.errorMsg ? `: ${updatedNode.errorMsg}` : ''),
+    );
+  }
+
+  if (updatedNode.status === Status.Locked) {
+    return {
+      success: true,
+      message: `Node "${args.nodeName}" started but its wallet is locked. Unlock or initialize the wallet before using the node.`,
+      networkId: args.networkId,
+      nodeName: args.nodeName,
+      nodeStatus: updatedNode.status,
+    };
+  }
+
+  if (updatedNode.status !== Status.Started) {
+    throw new Error(
+      `Node "${args.nodeName}" did not start. Current status is : ${
+        Status[updatedNode.status]
+      }`,
+    );
+  }
 
   return {
     success: true,
