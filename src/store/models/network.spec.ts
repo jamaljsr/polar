@@ -878,6 +878,10 @@ describe('Network model', () => {
       // simulate the interval being called with Stopping nodes
       setStatus({ id: firstNetwork().id, status: Status.Stopping });
       jest.advanceTimersByTime(2000);
+      await waitFor(() => {
+        expect(firstNetwork().status).toBe(Status.Stopped);
+      });
+      await Promise.resolve();
       expect(electronMock.ipcRenderer.send).not.toHaveBeenCalled();
 
       // simulate the interval being called with Stopped nodes
@@ -923,6 +927,43 @@ describe('Network model', () => {
         expect(injections.dockerService.stop).toHaveBeenCalledTimes(2);
       });
 
+      jest.advanceTimersByTime(2000);
+      await waitFor(() => {
+        expect(electronMock.ipcRenderer.send).toHaveBeenCalledWith('docker-shut-down');
+      });
+      jest.useRealTimers();
+    });
+
+    it('should not start overlapping shutdown retries', async () => {
+      jest.useFakeTimers();
+      let finishRetry!: () => void;
+      const retryPending = new Promise<void>(resolve => (finishRetry = resolve));
+      (injections.dockerService.stop as jest.Mock)
+        .mockRejectedValueOnce(new Error('first stop failed'))
+        .mockImplementationOnce(async () => {
+          await retryPending;
+        });
+      const { stopAll, setStatus } = store.getActions().network;
+      setStatus({ id: firstNetwork().id, status: Status.Started });
+
+      await stopAll();
+      expect(injections.dockerService.stop).toHaveBeenCalledTimes(1);
+
+      // the first interval tick starts a retry that takes longer than 2s
+      jest.advanceTimersByTime(2000);
+      await waitFor(() => {
+        expect(injections.dockerService.stop).toHaveBeenCalledTimes(2);
+      });
+
+      // the next tick must not launch another stop while the retry is running
+      jest.advanceTimersByTime(2000);
+      await Promise.resolve();
+      expect(injections.dockerService.stop).toHaveBeenCalledTimes(2);
+
+      finishRetry();
+      await waitFor(() => {
+        expect(firstNetwork().status).toBe(Status.Stopped);
+      });
       jest.advanceTimersByTime(2000);
       await waitFor(() => {
         expect(electronMock.ipcRenderer.send).toHaveBeenCalledWith('docker-shut-down');

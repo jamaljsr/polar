@@ -929,11 +929,18 @@ const networkModel: NetworkModel = {
       return;
     }
 
+    let inFlight = false;
     const timer = setInterval(async () => {
-      if (await cleanup()) {
-        clearInterval(timer);
-        await actions.save();
-        ipcRenderer.send('docker-shut-down');
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        if (await cleanup()) {
+          clearInterval(timer);
+          await actions.save();
+          ipcRenderer.send('docker-shut-down');
+        }
+      } finally {
+        inFlight = false;
       }
     }, 2000);
   }),
