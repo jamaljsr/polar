@@ -961,6 +961,12 @@ describe('Network model', () => {
       };
     };
 
+    const defer = () => {
+      let resolve!: () => void;
+      const promise = new Promise<void>(r => (resolve = r));
+      return { promise, resolve };
+    };
+
     beforeEach(() => {
       detectPortMock.mockImplementation(port => Promise.resolve(port));
       const { addNetwork } = store.getActions().network;
@@ -982,11 +988,81 @@ describe('Network model', () => {
       expect(firstNetwork().status).toBe(Status.Started);
     });
 
+    it('should not restart a node when two stop requests are queued', async () => {
+      const { setStatus, toggleNode } = store.getActions().network;
+      const id = firstNetwork().id;
+      const target = () => firstNetwork().nodes.lightning[0];
+      const holder = () => firstNetwork().nodes.lightning[1];
+      setStatus({ id, status: Status.Started, all: false });
+      setStatus({ id, status: Status.Started, only: target().name });
+
+      const hold = defer();
+      (injections.dockerService.startNode as jest.Mock).mockImplementationOnce(
+        async () => {
+          await hold.promise;
+        },
+      );
+
+      const waiting = toggleNode(holder());
+      await waitFor(() => {
+        expect(injections.dockerService.startNode).toHaveBeenCalledTimes(1);
+      });
+
+      const stop1 = toggleNode(target());
+      const stop2 = toggleNode(target());
+
+      expect(injections.dockerService.stopNode).not.toHaveBeenCalled();
+
+      hold.resolve();
+      await Promise.all([waiting, stop1, stop2]);
+
+      expect(injections.dockerService.stopNode).toHaveBeenCalledTimes(2);
+      expect(injections.dockerService.startNode).toHaveBeenCalledTimes(1);
+      expect(target().status).toBe(Status.Stopped);
+    });
+
     it('should stop node if its currently started', async () => {
       const { setStatus, toggleNode } = store.getActions().network;
       setStatus({ id: firstNetwork().id, status: Status.Started });
       await toggleNode(firstNode());
       expect(firstNode().status).toBe(Status.Stopped);
+    });
+
+    it('should not stop a node when two start requests are queued', async () => {
+      const { setStatus, toggleNode } = store.getActions().network;
+
+      const id = firstNetwork().id;
+      const target = () => firstNetwork().nodes.lightning[1];
+      const holder = () => firstNetwork().nodes.lightning[0];
+      setStatus({ id, status: Status.Started, all: false });
+      setStatus({ id, status: Status.Started, only: holder().name });
+
+      const hold = defer();
+      (injections.dockerService.stopNode as jest.Mock).mockImplementationOnce(
+        async () => {
+          await hold.promise;
+        },
+      );
+
+      const waiting = toggleNode(holder());
+      await waitFor(() => {
+        expect(injections.dockerService.stopNode).toHaveBeenCalledTimes(1);
+      });
+
+      const start1 = toggleNode(target());
+      const start2 = toggleNode(target());
+
+      expect(injections.dockerService.startNode).not.toHaveBeenCalled();
+
+      hold.resolve();
+      await Promise.all([waiting, start1, start2]);
+
+      expect(injections.dockerService.startNode).toHaveBeenCalledTimes(2);
+      expect(injections.dockerService.stopNode).toHaveBeenCalledTimes(1);
+
+      await waitFor(() => {
+        expect(target().status).toBe(Status.Started);
+      });
     });
 
     it('should do nothing node if its currently starting', async () => {
