@@ -1104,6 +1104,54 @@ describe('Network model', () => {
       });
     });
 
+    it('should refresh node settings for queued starts', async () => {
+      const { toggleNode, setNetworks } = store.getActions().network;
+      const holder = firstNetwork().nodes.lightning[0];
+      const stale = firstNetwork().nodes.lightning[1] as CLightningNode;
+      const newRest = stale.ports.rest! + 1;
+
+      const hold = defer();
+      (injections.dockerService.startNode as jest.Mock).mockImplementationOnce(
+        async () => {
+          await hold.promise;
+        },
+      );
+
+      const first = toggleNode(holder);
+      await waitFor(() => {
+        expect(injections.dockerService.startNode).toHaveBeenCalledTimes(1);
+      });
+
+      // first operation assigns a new port to the second node in state
+      const network = firstNetwork();
+      setNetworks([
+        {
+          ...network,
+          nodes: {
+            ...network.nodes,
+            lightning: network.nodes.lightning.map(n =>
+              n.name === stale.name ? { ...n, ports: { ...n.ports, rest: newRest } } : n,
+            ),
+          },
+        },
+      ]);
+
+      const second = toggleNode(stale);
+      expect(injections.dockerService.startNode).toHaveBeenCalledTimes(1);
+
+      hold.resolve();
+      await Promise.all([first, second]);
+
+      expect(injections.dockerService.startNode).toHaveBeenCalledTimes(2);
+      expect(injections.dockerService.startNode).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          name: stale.name,
+          ports: expect.objectContaining({ rest: newRest }),
+        }),
+      );
+    });
+
     it('should do nothing node if its currently starting', async () => {
       const { setStatus, toggleNode } = store.getActions().network;
       setStatus({ id: firstNetwork().id, status: Status.Starting });

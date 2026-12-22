@@ -955,6 +955,15 @@ const networkModel: NetworkModel = {
       let network = getState().networks.find(n => n.id === networkId);
       if (!network) throw new Error(l('networkByIdErr', { networkId }));
 
+      // refresh settings (ports, etc.) inside the lock, but keep the caller's
+      // status snapshot so queued requests don't flip to the opposite action
+      const fresh = [
+        ...network.nodes.bitcoin,
+        ...network.nodes.lightning,
+        ...network.nodes.tap,
+      ].find(n => n.name === only)!;
+      node = { ...fresh, status: node.status, errorMsg: node.errorMsg };
+
       const syncNetworkStatus = () => {
         const current = getState().networks.find(n => n.id === networkId) as Network;
         const status = deriveNetworkStatus(current);
