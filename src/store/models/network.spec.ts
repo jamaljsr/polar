@@ -890,6 +890,45 @@ describe('Network model', () => {
       });
       jest.useRealTimers();
     });
+
+    it('should clean up an Error network before quitting', async () => {
+      jest.useFakeTimers();
+      const { stopAll, setStatus } = store.getActions().network;
+      setStatus({ id: firstNetwork().id, status: Status.Error });
+
+      await stopAll();
+
+      expect(injections.dockerService.stop).toHaveBeenCalledTimes(1);
+      expect(electronMock.ipcRenderer.send).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(2000);
+      await waitFor(() => {
+        expect(electronMock.ipcRenderer.send).toHaveBeenCalledWith('docker-shut-down');
+      });
+      jest.useRealTimers();
+    });
+
+    it('should quit after bounded failures when stopping a network fails', async () => {
+      jest.useFakeTimers();
+      (injections.dockerService.stop as jest.Mock).mockRejectedValue(
+        new Error('docker unavailable'),
+      );
+      const { stopAll, setStatus } = store.getActions().network;
+      setStatus({ id: firstNetwork().id, status: Status.Started });
+
+      await stopAll();
+      expect(electronMock.ipcRenderer.send).not.toHaveBeenCalled();
+
+      jest.advanceTimersByTime(2000);
+      await waitFor(() => {
+        expect(injections.dockerService.stop).toHaveBeenCalledTimes(2);
+      });
+
+      jest.advanceTimersByTime(2000);
+      await waitFor(() => {
+        expect(electronMock.ipcRenderer.send).toHaveBeenCalledWith('docker-shut-down');
+      });
+      jest.useRealTimers();
+    });
   });
 
   describe('Toggle', () => {

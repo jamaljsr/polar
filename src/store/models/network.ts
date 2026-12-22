@@ -895,28 +895,43 @@ const networkModel: NetworkModel = {
     }
   }),
   stopAll: thunk(async (actions, _, { getState }) => {
-    let networks = getState().networks.filter(
-      n =>
-        n.status === Status.Started ||
-        n.status === Status.Stopping ||
-        n.status === Status.Locked ||
-        n.status === Status.Error,
-    );
-    if (networks.length === 0) {
-      ipcRenderer.send('docker-shut-down');
-    }
-    networks.forEach(async network => {
-      await actions.stop(network.id);
-    });
-    setInterval(async () => {
-      networks = getState().networks.filter(
+    const MAX_STOP_FAILURES = 2;
+    const failures = new Map<number, number>();
+
+    // try cleanup for networks that may still have containers; true = safe to exit
+    const cleanup = async (): Promise<boolean> => {
+      const pending = getState().networks.filter(
         n =>
-          n.status === Status.Started ||
-          n.status === Status.Stopping ||
-          n.status === Status.Locked ||
-          n.status === Status.Error,
+          (n.status === Status.Started ||
+            n.status === Status.Stopping ||
+            n.status === Status.Locked ||
+            n.status === Status.Error) &&
+          (failures.get(n.id) ?? 0) < MAX_STOP_FAILURES,
       );
-      if (networks.length === 0) {
+      if (pending.length === 0) return true;
+
+      await Promise.all(
+        pending.map(async network => {
+          try {
+            await actions.stop(network.id);
+            failures.delete(network.id);
+          } catch (e: any) {
+            failures.set(network.id, (failures.get(network.id) ?? 0) + 1);
+            info(`unable to stop network '${network.name}' during shutdown`, e.message);
+          }
+        }),
+      );
+      return false;
+    };
+
+    if (await cleanup()) {
+      ipcRenderer.send('docker-shut-down');
+      return;
+    }
+
+    const timer = setInterval(async () => {
+      if (await cleanup()) {
+        clearInterval(timer);
         await actions.save();
         ipcRenderer.send('docker-shut-down');
       }
