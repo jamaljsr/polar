@@ -33,6 +33,149 @@ import {
   renameNode,
 } from './network';
 import { getNetwork, testManagedImages, testNodeDocker } from './tests';
+import ComposeFile from 'lib/docker/composeFile';
+
+// literal copies of the default commands from before the data dir flags were
+// added in #1402, so a drift in dockerConfigs shows up in the tests
+const previousDefaults = {
+  bitcoind: [
+    'bitcoind',
+    '-server=1',
+    '-regtest=1',
+    '-rpcauth={{rpcUser}}:{{rpcAuth}}',
+    '-debug=1',
+    '-zmqpubrawblock=tcp://0.0.0.0:28334',
+    '-zmqpubrawtx=tcp://0.0.0.0:28335',
+    '-zmqpubhashblock=tcp://0.0.0.0:28336',
+    '-txindex=1',
+    '-dnsseed=0',
+    '-rpcbind=0.0.0.0',
+    '-rpcallowip=0.0.0.0/0',
+    '-rpcport=18443',
+    '-rest',
+    '-listen=1',
+    '-listenonion=0',
+    '-fallbackfee=0.0002',
+    '-blockfilterindex=1',
+    '-peerblockfilters=1',
+  ].join('\n  '),
+  LND: [
+    'lnd',
+    '--noseedbackup',
+    '--debuglevel=debug',
+    '--trickledelay=5000',
+    '--alias={{name}}',
+    '--externalip={{name}}',
+    '--tlsextradomain={{name}}',
+    '--tlsextradomain={{containerName}}',
+    '--tlsextradomain=host.docker.internal',
+    '--listen=0.0.0.0:9735',
+    '--rpclisten=0.0.0.0:10009',
+    '--restlisten=0.0.0.0:8080',
+    '--bitcoin.active',
+    '--bitcoin.regtest',
+    '--bitcoin.node=bitcoind',
+    '--bitcoind.rpchost={{backendName}}',
+    '--bitcoind.rpcuser={{rpcUser}}',
+    '--bitcoind.rpcpass={{rpcPass}}',
+    '--bitcoind.zmqpubrawblock=tcp://{{backendName}}:28334',
+    '--bitcoind.zmqpubrawtx=tcp://{{backendName}}:28335',
+    '--accept-keysend',
+    '--accept-amp',
+  ].join('\n  '),
+  'c-lightning': [
+    'lightningd',
+    '--alias={{name}}',
+    '--addr={{name}}',
+    '--addr=0.0.0.0:9735',
+    '--network=regtest',
+    '--bitcoin-rpcuser={{rpcUser}}',
+    '--bitcoin-rpcpassword={{rpcPass}}',
+    '--bitcoin-rpcconnect={{backendName}}',
+    '--bitcoin-rpcport=18443',
+    '--log-level=debug',
+    '--dev-bitcoind-poll=2',
+    '--dev-fast-gossip',
+    '--grpc-host=0.0.0.0',
+    '--grpc-port=11001',
+    '--log-file=-',
+    '--log-file=/home/clightning/.lightning/debug.log',
+    '--clnrest-port=8080',
+    '--clnrest-protocol=http',
+    '--clnrest-host=0.0.0.0',
+    '--clnrest-cors-origins=*',
+    '--developer',
+  ].join('\n  '),
+  tapd: [
+    'tapd',
+    '--network=regtest',
+    '--debuglevel=debug',
+    '--tlsextradomain={{name}}',
+    '--tlsextradomain={{containerName}}',
+    '--rpclisten=0.0.0.0:10029',
+    '--restlisten=0.0.0.0:8089',
+    '--lnd.host={{lndName}}:10009',
+    '--lnd.macaroonpath=/home/tap/.lnd/data/chain/bitcoin/regtest/admin.macaroon',
+    '--lnd.tlspath=/home/tap/.lnd/tls.cert',
+    '--allow-public-uni-proof-courier',
+    '--allow-public-stats',
+    '--universe.public-access=rw',
+    '--universe.sync-all-assets',
+  ].join('\n  '),
+  litd: [
+    'litd',
+    '--httpslisten=0.0.0.0:8443',
+    '--enablerest',
+    '--uipassword={{litdPass}}',
+    '--network=regtest',
+    '--lnd-mode=integrated',
+    '--pool-mode=disable',
+    '--loop-mode=disable',
+    '--autopilot.disable',
+    '--lnd.noseedbackup',
+    '--lnd.debuglevel=debug',
+    '--lnd.alias={{name}}',
+    '--lnd.externalip={{name}}',
+    '--lnd.tlsextradomain={{name}}',
+    '--lnd.tlsextradomain={{containerName}}',
+    '--lnd.tlsextradomain=host.docker.internal',
+    '--lnd.listen=0.0.0.0:9735',
+    '--lnd.rpclisten=0.0.0.0:10009',
+    '--lnd.restlisten=0.0.0.0:8080',
+    '--lnd.bitcoin.active',
+    '--lnd.bitcoin.regtest',
+    '--lnd.bitcoin.node=bitcoind',
+    '--lnd.bitcoind.rpchost={{backendName}}',
+    '--lnd.bitcoind.rpcuser={{rpcUser}}',
+    '--lnd.bitcoind.rpcpass={{rpcPass}}',
+    '--lnd.bitcoind.zmqpubrawblock=tcp://{{backendName}}:28334',
+    '--lnd.bitcoind.zmqpubrawtx=tcp://{{backendName}}:28335',
+    '--taproot-assets.allow-public-uni-proof-courier',
+    '--taproot-assets.universe.public-access=rw',
+    '--taproot-assets.universe.sync-all-assets',
+    '--taproot-assets.allow-public-stats',
+    '--taproot-assets.proofcourieraddr=universerpc://{{proofCourier}}:8443',
+    '--taproot-assets.universerpccourier.skipinitdelay',
+    '--taproot-assets.universerpccourier.backoffresetwait=1s',
+    '--taproot-assets.universerpccourier.numtries=5',
+    '--taproot-assets.universerpccourier.initialbackoff=300ms',
+    '--taproot-assets.universerpccourier.maxbackoff=600ms',
+    '--taproot-assets.experimental.rfq.priceoracleaddress=use_mock_price_oracle_service_promise_to_not_use_on_mainnet',
+    '--taproot-assets.experimental.rfq.mockoracleassetsperbtc=100000000',
+    '--lnd.trickledelay=50',
+    '--lnd.gossip.sub-batch-delay=5ms',
+    '--lnd.caches.rpc-graph-cache-duration=100ms',
+    '--lnd.default-remote-max-htlcs=483',
+    '--lnd.dust-threshold=5000000',
+    '--lnd.protocol.option-scid-alias',
+    '--lnd.protocol.zero-conf',
+    '--lnd.protocol.simple-taproot-chans',
+    '--lnd.protocol.simple-taproot-overlay-chans',
+    '--lnd.protocol.wumbo-channels ',
+    '--lnd.accept-keysend',
+    '--lnd.protocol.custom-message=17',
+  ].join('\n  '),
+};
 
 const mockDetectPort = detectPort as jest.Mock;
 
@@ -145,29 +288,16 @@ describe('Network Utils', () => {
         command,
       } as CustomImage);
 
-    const previousDefaults: [NodeImplementation, string[]][] = [
-      ['bitcoind', ['-datadir=/home/bitcoin/.bitcoin']],
-      ['LND', ['--lnddir=/home/lnd/.lnd']],
-      ['c-lightning', ['--lightning-dir=/home/clightning/.lightning']],
-      ['tapd', ['--tapddir=/home/tap/.tapd']],
-      [
-        'litd',
-        [
-          '--lit-dir=/home/litd/.lit',
-          '--lnd.lnddir=/home/litd/.lnd',
-          '--taproot-assets.tapddir=/home/litd/.tapd',
-        ],
-      ],
-    ];
-
     it('should keep a user-edited command', () => {
       expect(getCustomImageCommand(customImage('LND', 'lnd --custom-flag'))).toBe(
         'lnd --custom-flag',
       );
     });
 
+    const impls = Object.keys(previousDefaults) as (keyof typeof previousDefaults)[];
+
     it('should drop a saved copy of the current default command', () => {
-      previousDefaults.forEach(([impl]) => {
+      impls.forEach(impl => {
         expect(
           getCustomImageCommand(customImage(impl, dockerConfigs[impl].command)),
         ).toBe('');
@@ -175,13 +305,9 @@ describe('Network Utils', () => {
     });
 
     it('should drop a saved copy of the default from before the data dir flags', () => {
-      previousDefaults.forEach(([impl, flags]) => {
-        const previous = flags.reduce(
-          (command, flag) => command.replace(`\n  ${flag}`, ''),
-          dockerConfigs[impl].command,
-        );
-        expect(previous).not.toBe(dockerConfigs[impl].command);
-        expect(getCustomImageCommand(customImage(impl, previous))).toBe('');
+      impls.forEach(impl => {
+        expect(previousDefaults[impl]).not.toBe(dockerConfigs[impl].command);
+        expect(getCustomImageCommand(customImage(impl, previousDefaults[impl]))).toBe('');
       });
     });
   });
@@ -572,14 +698,6 @@ describe('Network Utils', () => {
 
   describe('createNetwork', () => {
     it('should ignore custom image commands saved from before the data dir flags', () => {
-      const previousBitcoind = dockerConfigs.bitcoind.command.replace(
-        '\n  -datadir=/home/bitcoin/.bitcoin',
-        '',
-      );
-      const previousLnd = dockerConfigs.LND.command.replace(
-        '\n  --lnddir=/home/lnd/.lnd',
-        '',
-      );
       const customImages: { image: CustomImage; count: number }[] = [
         {
           image: {
@@ -587,7 +705,7 @@ describe('Network Utils', () => {
             name: 'Custom bitcoind',
             implementation: 'bitcoind',
             dockerImage: 'my-bitcoind:latest',
-            command: previousBitcoind,
+            command: previousDefaults.bitcoind,
           },
           count: 1,
         },
@@ -597,7 +715,7 @@ describe('Network Utils', () => {
             name: 'Custom LND',
             implementation: 'LND',
             dockerImage: 'my-lnd:latest',
-            command: previousLnd,
+            command: previousDefaults.LND,
           },
           count: 1,
         },
@@ -622,6 +740,44 @@ describe('Network Utils', () => {
       expect(network.nodes.lightning[0].docker.image).toBe('my-lnd:latest');
       expect(network.nodes.lightning[0].docker.command).toBe('');
     });
+  });
+
+  it('should give a custom c-lightning image the grpc flag of its own version', () => {
+    const customImages = [
+      {
+        image: {
+          id: '1',
+          name: 'Custom CLN',
+          implementation: 'c-lightning' as NodeImplementation,
+          dockerImage: 'my-cln:latest',
+          command: dockerConfigs['c-lightning'].command,
+        },
+        count: 1,
+      },
+    ];
+    const network = createNetwork({
+      id: 1,
+      name: 'custom-cln',
+      description: '',
+      lndNodes: 0,
+      clightningNodes: 0,
+      eclairNodes: 0,
+      bitcoindNodes: 1,
+      tapdNodes: 0,
+      litdNodes: 0,
+      repoState: defaultRepoState,
+      managedImages: testManagedImages,
+      customImages,
+      manualMineCount: 6,
+    });
+    const cln = network.nodes.lightning[0] as CLightningNode;
+    expect(cln.version).toBe(defaultRepoState.images['c-lightning'].latest);
+    expect(cln.docker.command).toBe('');
+    const compose = new ComposeFile(1);
+    compose.addBitcoind(network.nodes.bitcoin[0]);
+    compose.addClightning(cln, network.nodes.bitcoin[0]);
+    const service = compose.content.services[cln.name];
+    expect(service.command).toContain('--grpc-host=0.0.0.0');
   });
 
   describe('renameNode', () => {
