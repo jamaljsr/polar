@@ -546,7 +546,9 @@ export const createNetwork = (config: {
   customImages
     .filter(i => ['LND', 'c-lightning', 'eclair'].includes(i.image.implementation))
     .forEach(({ image, count }) => {
-      const { latest, compatibility } = repoState.images.LND;
+      // use the image's own implementation, so getDefaultCommand picks the
+      // flags supported by its version (e.g. --grpc-host for CLN >= 24.11)
+      const { latest, compatibility } = repoState.images[image.implementation];
       const docker = { image: image.dockerImage, command: getCustomImageCommand(image) };
       const createFunc =
         image.implementation === 'LND'
