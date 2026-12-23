@@ -8,7 +8,7 @@ import Dockerode from 'dockerode';
 import os from 'os';
 import { CLightningNode, LitdNode, LndNode, Status, TapdNode } from 'shared/types';
 import { dockerService } from 'lib/docker';
-import { Network, NetworksFile } from 'types';
+import { AutoMineMode, Network, NetworksFile } from 'types';
 import { initChartFromNetwork } from 'utils/chart';
 import { networksPath } from 'utils/config';
 import { APP_VERSION, defaultRepoState, DOCKER_REPO } from 'utils/constants';
@@ -159,42 +159,51 @@ describe('DockerService', () => {
       );
     });
 
-    it('should serialize concurrent writes to the networks.json file', async () => {
+    it('should write overlapping saves to networks.json in order', async () => {
+      const withMode = (autoMineMode: AutoMineMode): NetworksFile => ({
+        version: '0.1.0',
+        networks: [{ ...network, autoMineMode }],
+        charts: {},
+      });
       let release!: () => void;
-
+      let contents = '';
       filesMock.write
-        .mockImplementationOnce(
-          () =>
-            new Promise<void>(resolve => {
-              release = resolve;
-            }),
-        )
-        .mockResolvedValue(undefined);
+        // the first write doesn't update the file until it is released
+        .mockImplementationOnce(async (path, data) => {
+          await new Promise<void>(resolve => (release = resolve));
+          contents = data as string;
+        })
+        .mockImplementation(async (path, data) => {
+          contents = data as string;
+        });
 
-      const save1 = dockerService.saveNetworks({
-        version: '0.1.0',
-        networks: [],
-        charts: {},
-      });
+      const enable = dockerService.saveNetworks(withMode(AutoMineMode.Auto30s));
+      const disable = dockerService.saveNetworks(withMode(AutoMineMode.AutoOff));
 
-      const save2 = dockerService.saveNetworks({
-        version: '0.1.0',
-        networks: [],
-        charts: {},
-      });
+      // flush pending promises to give the second write a chance to run too early
+      await new Promise(resolve => setImmediate(resolve));
+      expect(filesMock.write).toHaveBeenCalledTimes(1);
 
-      try {
-        await Promise.resolve();
-        expect(filesMock.write).toHaveBeenCalledTimes(1);
-      } finally {
-        release!();
-      }
-
-      await Promise.all([save1, save2]);
+      release();
+      await Promise.all([enable, disable]);
 
       expect(filesMock.write).toHaveBeenCalledTimes(2);
-      const networksJson = (filesMock.write as jest.Mock).mock.calls[1][1] as string;
-      expect(JSON.parse(networksJson).networks).toHaveLength(0);
+      expect(JSON.parse(contents).networks[0].autoMineMode).toBe(AutoMineMode.AutoOff);
+    });
+
+    it('should continue saving networks after a write fails', async () => {
+      const data: NetworksFile = { version: '0.1.0', networks: [network], charts: {} };
+      filesMock.write
+        .mockRejectedValueOnce(new Error('disk full'))
+        .mockResolvedValue(undefined);
+
+      const failed = dockerService.saveNetworks(data);
+      const queued = dockerService.saveNetworks(data);
+
+      await expect(failed).rejects.toThrow('disk full');
+      await expect(queued).resolves.toBeUndefined();
+      await expect(dockerService.saveNetworks(data)).resolves.toBeUndefined();
+      expect(filesMock.write).toHaveBeenCalledTimes(3);
     });
 
     it('should save with the bitcoin node in the compose file', () => {
