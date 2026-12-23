@@ -8,6 +8,12 @@ Polar v1.0.0 supports using custom docker images for nodes in your networks. The
 - [c-lightning](#c-lightning)
 - [Eclair](#Eclair)
 
+## Running as a non-root user
+
+Polar mounts each node's data directory into its container and reads the TLS certificates and macaroons the node writes there as your desktop user. This mainly matters on native Linux: Docker Desktop normally maps file ownership to your host user. If a custom image runs the node process as root, those files are owned by root and Polar cannot read them, so the node starts but Polar can never log in to it. The image has to drop privileges itself (the `docker-entrypoint.sh` examples below create a user from the `USERID`/`GROUPID` environment variables Polar passes to the container and switch to it with `su-exec` or `gosu`); Polar has no setting for a container's uid/gid, so to run as the host user instead, set `USER` in the Dockerfile.
+
+Setting a data dir flag in the node's command only changes where the files are written, not who can read them. An image that runs as root on Linux will also leave root-owned files in the network folder, which may stop Polar from deleting that network later.
+
 ## LND
 
 1. `git clone https://github.com/lightningnetwork/lnd`
@@ -39,9 +45,6 @@ Polar v1.0.0 supports using custom docker images for nodes in your networks. The
 
    # Start a new, final image.
    FROM alpine as final
-
-   # Define a root volume for data persistence.
-   VOLUME /root/.lnd
 
    # Add bash and ca-certs, for quality of life and SSL-related reasons.
    RUN apk --no-cache add \
