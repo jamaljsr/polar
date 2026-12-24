@@ -1,6 +1,7 @@
 import { createStore } from 'easy-peasy';
 import { Status } from 'shared/types';
-import { createMockRootModel, injections } from 'utils/tests';
+import { bitcoinServiceMock, createMockRootModel, injections } from 'utils/tests';
+import { NODE_STARTUP_TIMEOUT } from '../helpers';
 
 describe('MCP model > startNode', () => {
   const rootModel = createMockRootModel();
@@ -365,5 +366,172 @@ describe('MCP model > startNode', () => {
     ).rejects.toThrow(
       `Cannot start node "${nodeName}". Node is currently Stopping. Only Stopped or Error nodes can be started.`,
     );
+  });
+
+  describe('async startup status', () => {
+    const setup = async () => {
+      await store.getActions().network.addNetwork({
+        name: 'test-network',
+        description: 'Test',
+        lndNodes: 0,
+        clightningNodes: 0,
+        eclairNodes: 0,
+        bitcoindNodes: 1,
+        tapdNodes: 0,
+        litdNodes: 0,
+        customNodes: {},
+        manualMineCount: 6,
+      });
+
+      const network = store.getState().network.networks[0];
+      return { networkId: network.id, nodeName: network.nodes.bitcoin[0].name };
+    };
+
+    const getNode = (networkId: number, nodeName: string) => {
+      const network = store.getState().network.networks.find(n => n.id === networkId);
+      return [
+        ...network!.nodes.bitcoin,
+        ...network!.nodes.lightning,
+        ...network!.nodes.tap,
+      ].find(n => n.name === nodeName)!;
+    };
+
+    it('should reject with errorMsg when node become Error', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+      spy.mockImplementation(async node => {
+        getNode(node.networkId, node.name).status = Status.Starting;
+        setTimeout(() => {
+          const updated = getNode(node.networkId, node.name);
+          updated.status = Status.Error;
+          updated.errorMsg = 'container exited';
+        }, 25);
+      });
+
+      await expect(
+        store.getActions().mcp.startNode({ networkId, nodeName }),
+      ).rejects.toThrow(`Failed to start node "${nodeName}": container exited`);
+
+      spy.mockRestore();
+    });
+
+    it('should return Locked status with locked message', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+
+      spy.mockImplementation(async node => {
+        getNode(node.networkId, node.name).status = Status.Locked;
+      });
+
+      const result = await store.getActions().mcp.startNode({ networkId, nodeName });
+
+      expect(result.success).toBe(true);
+      expect(result.nodeStatus).toBe(Status.Locked);
+      expect(result.message).toBe(
+        `Node "${nodeName}" started but its wallet is locked. Unlock or initialize the wallet before using the node.`,
+      );
+
+      spy.mockRestore();
+    });
+
+    it('should throw when the node ends in a terminal status other than Started', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+      spy.mockImplementation(async node => {
+        getNode(node.networkId, node.name).status = Status.Stopped;
+      });
+
+      await expect(
+        store.getActions().mcp.startNode({ networkId, nodeName }),
+      ).rejects.toThrow(`Node "${nodeName}" did not start. Current status is : Stopped`);
+
+      spy.mockRestore();
+    });
+
+    it('should reject without a suffix when the node becomes Error without errorMsg', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const spy = jest.spyOn(store.getActions().network, 'toggleNode');
+      spy.mockImplementation(async node => {
+        getNode(node.networkId, node.name).status = Status.Error;
+      });
+
+      await expect(
+        store.getActions().mcp.startNode({ networkId, nodeName }),
+      ).rejects.toThrow(new RegExp(`^Failed to start node "${nodeName}"$`));
+
+      spy.mockRestore();
+    });
+
+    it('should reject when startup status never settles', async () => {
+      const { networkId, nodeName } = await setup();
+
+      const toggleSpy = jest.spyOn(store.getActions().network, 'toggleNode');
+      const NowSpy = jest.spyOn(Date, 'now');
+
+      toggleSpy.mockImplementation(async node => {
+        getNode(node.networkId, node.name).status = Status.Starting;
+      });
+
+      // Compute the deadline then compare to the current time
+      NowSpy.mockReturnValueOnce(0).mockReturnValue(NODE_STARTUP_TIMEOUT + 1);
+
+      await expect(
+        store.getActions().mcp.startNode({ networkId, nodeName }),
+      ).rejects.toThrow(
+        `Timed out waiting for node "${nodeName}" to start. Last status was Starting`,
+      );
+
+      NowSpy.mockRestore();
+      toggleSpy.mockRestore();
+    });
+
+    it('should not report success until the bitcoin wallet is created', async () => {
+      await store.getActions().network.addNetwork({
+        name: 'test-network',
+        description: 'Test',
+        lndNodes: 0,
+        clightningNodes: 0,
+        eclairNodes: 0,
+        bitcoindNodes: 1,
+        tapdNodes: 0,
+        litdNodes: 0,
+        customNodes: {},
+        manualMineCount: 6,
+      });
+
+      const network = store.getState().network.networks[0];
+      const nodeName = network.nodes.bitcoin[0].name;
+
+      let finishWallet!: () => void;
+      const walletReady = new Promise<void>(resolve => (finishWallet = resolve));
+
+      bitcoinServiceMock.waitUntilOnline.mockResolvedValue();
+      bitcoinServiceMock.connectPeers.mockResolvedValue();
+      bitcoinServiceMock.createDefaultWallet.mockReturnValue(walletReady);
+
+      let settled = false;
+      const resultPromise = store
+        .getActions()
+        .mcp.startNode({ networkId: network.id, nodeName })
+        .then(result => {
+          settled = true;
+          return result;
+        });
+
+      await new Promise(resolve => setTimeout(resolve, 50));
+      expect(settled).toBe(false);
+      expect(store.getState().network.networks[0].nodes.bitcoin[0].status).toBe(
+        Status.Starting,
+      );
+
+      finishWallet();
+      const result = await resultPromise;
+      expect(result.success).toBe(true);
+      expect(result.nodeStatus).toBe(Status.Started);
+    });
   });
 });

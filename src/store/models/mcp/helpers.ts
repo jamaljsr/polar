@@ -1,8 +1,56 @@
-import { BitcoinNode, LightningNode, LitdNode, Status, TapNode } from 'shared/types';
+import { delay } from 'utils/async';
+import {
+  BitcoinNode,
+  CommonNode,
+  LightningNode,
+  LitdNode,
+  Status,
+  TapNode,
+} from 'shared/types';
 import { Network } from 'types';
 import { mapToTapd } from 'utils/network';
 
 const STATUS_KEYS = new Set(['status', 'nodeStatus']);
+export const NODE_STARTUP_TIMEOUT = 130_000;
+
+export const waitForNodeStatus = async (
+  getNode: () => CommonNode | undefined,
+  nodeName: string,
+  interval = 500,
+  timeout = NODE_STARTUP_TIMEOUT,
+): Promise<CommonNode> => {
+  const deadline = Date.now() + timeout;
+  let lastStatus: Status | undefined;
+  do {
+    const node = getNode();
+
+    if (!node) {
+      throw new Error(`Node "${nodeName}" not found while waiting for status`);
+    }
+
+    lastStatus = node.status;
+
+    if (lastStatus !== Status.Starting && lastStatus !== Status.Stopping) {
+      return node;
+    }
+
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Timed out waiting for node "${nodeName}" to start. Last status was ${
+          Status[node.status]
+        }`,
+      );
+    }
+
+    await delay(interval);
+  } while (Date.now() <= deadline);
+
+  throw new Error(
+    `Timed out waiting for node "${nodeName}" to start. Last status was ${
+      lastStatus === undefined ? 'unknown' : Status[lastStatus]
+    }`,
+  );
+};
 
 const convertStatusValue = (value: unknown): unknown => {
   if (typeof value === 'number') {

@@ -3,7 +3,7 @@ import { debug } from 'electron-log';
 import { createServer, IncomingMessage, ServerResponse } from 'http';
 import { ipcChannels } from '../src/shared';
 import { MCP_PORT } from './constants';
-
+import { EXEC_TOOL_TIMEOUT } from '../src/shared/utils';
 /**
  * MCP Tool definition interface (matches the one in store)
  */
@@ -90,7 +90,7 @@ async function executeTool(
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       reject(new Error('Tool execution timed out'));
-    }, 30000); // 30 second timeout
+    }, EXEC_TOOL_TIMEOUT); // Shared constant not to timeout on slow mcp execution. > NODE_STARTUP_TIMEOUT.
 
     // Send IPC message to renderer and wait for response
     const responseChannel = `${ipcChannels.mcpExecuteTool}-${toolName}-${Date.now()}`;

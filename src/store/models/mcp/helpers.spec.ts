@@ -1,7 +1,7 @@
-import { Status, TapdNode } from 'shared/types';
+import { CommonNode, Status, TapdNode } from 'shared/types';
 import { Network } from 'types';
 import { getNetwork } from 'utils/tests';
-import { findNode, serializeStatusesForMcp } from './helpers';
+import { findNode, serializeStatusesForMcp, waitForNodeStatus } from './helpers';
 
 describe('MCP Helpers', () => {
   describe('findNode', () => {
@@ -303,6 +303,43 @@ describe('MCP Helpers', () => {
           },
         },
       });
+    });
+  });
+
+  describe('waitForNodeStatus', () => {
+    let node: CommonNode;
+
+    beforeEach(() => {
+      node = getNetwork(1, 'Test network', Status.Stopped).nodes.bitcoin[0];
+    });
+
+    it('shoul return immediately when node has a terminal status', async () => {
+      node.status = Status.Started;
+      await expect(waitForNodeStatus(() => node, node.name, 5, 100)).resolves.toBe(node);
+    });
+
+    it('should poll until node leaves Starting', async () => {
+      node.status = Status.Starting;
+
+      setTimeout(() => {
+        node.status = Status.Started;
+      }, 15);
+
+      await expect(waitForNodeStatus(() => node, node.name, 5, 200)).resolves.toBe(node);
+      expect(node.status).toBe(Status.Started);
+    });
+
+    it('should throw when node is not found', async () => {
+      await expect(waitForNodeStatus(() => undefined, 'missing', 5, 100)).rejects.toThrow(
+        'Node "missing" not found while waiting for status',
+      );
+    });
+
+    it('should throw with last status when timeout expires', async () => {
+      node.status = Status.Starting;
+      await expect(waitForNodeStatus(() => node, node.name, 5, 25)).rejects.toThrow(
+        `Timed out waiting for node "${node.name}" to start. Last status was Starting`,
+      );
     });
   });
 });

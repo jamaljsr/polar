@@ -2,7 +2,12 @@ import { info } from 'electron-log';
 import { thunk } from 'easy-peasy';
 import { Status } from 'shared/types';
 import { RootModel } from 'store/models';
-import { findNode, validateNetworkId, validateRequired } from 'store/models/mcp/helpers';
+import {
+  findNode,
+  validateNetworkId,
+  validateRequired,
+  waitForNodeStatus,
+} from 'store/models/mcp/helpers';
 import { McpToolDefinition } from 'store/models/mcp/types';
 import { StoreInjections } from 'types';
 
@@ -82,22 +87,51 @@ export const restartNodeTool = thunk<
       );
     }
 
-    // Stop the node first
-    await getStoreActions().network.toggleNode(node);
+    let nodeToStart = node;
+    if (node.status !== Status.Error) {
+      // Stop the node first
+      await getStoreActions().network.toggleNode(node);
 
-    // Small delay to ensure clean shutdown
-    await new Promise(resolve => setTimeout(resolve, 100));
+      // Small delay to ensure clean shutdown
+      await new Promise(resolve => setTimeout(resolve, 100));
 
-    // Get the updated node status after stopping
-    const stoppedNetwork = getStoreState().network.networkById(args.networkId);
-    const stoppedNode = findNode(stoppedNetwork, args.nodeName);
+      // Get the updated node status after stopping
+      const stoppedNetwork = getStoreState().network.networkById(args.networkId);
+      nodeToStart = findNode(stoppedNetwork, args.nodeName);
+    }
 
     // Start the node again
-    await getStoreActions().network.toggleNode(stoppedNode);
+    await getStoreActions().network.toggleNode(nodeToStart);
 
     // Get the updated node status
-    const updatedNetwork = getStoreState().network.networkById(args.networkId);
-    const updatedNode = findNode(updatedNetwork, args.nodeName);
+
+    const getUpdatedNode = () =>
+      findNode(getStoreState().network.networkById(args.networkId), args.nodeName);
+    const updatedNode = await waitForNodeStatus(getUpdatedNode, args.nodeName);
+
+    if (updatedNode.status === Status.Error) {
+      throw new Error(
+        `Failed to restart "${args.nodeName}"` +
+          (updatedNode.errorMsg ? `: ${updatedNode.errorMsg}` : ''),
+      );
+    }
+    if (updatedNode.status === Status.Locked) {
+      return {
+        success: true,
+        message: `Node "${args.nodeName}" restarted but its wallet is locked. Unlock or initialize the wallet before using the node.`,
+        networkId: args.networkId,
+        nodeName: args.nodeName,
+        nodeStatus: updatedNode.status,
+      };
+    }
+
+    if (updatedNode.status !== Status.Started) {
+      throw new Error(
+        `Node "${args.nodeName}" did not restart. Current status is ${
+          Status[updatedNode.status]
+        }`,
+      );
+    }
 
     return {
       success: true,
