@@ -1,6 +1,7 @@
-import { ipcRenderer, remote, SaveDialogOptions } from 'electron';
+import { ipcRenderer, SaveDialogOptions } from 'electron';
 import { info } from 'electron-log';
 import { Action, action, Computed, computed, Thunk, thunk } from 'easy-peasy';
+import { ipcChannels } from 'shared';
 import {
   AnyNode,
   BitcoinNode,
@@ -1120,7 +1121,7 @@ const networkModel: NetworkModel = {
         defaultPath: `${defaultName}.polar.zip`,
         properties: ['promptToCreate', 'createDirectory'],
       } as any; // types are broken, but 'properties' allow us to customize how the dialog performs
-      const { filePath } = await remote.dialog.showSaveDialog(options);
+      const { filePath } = await ipcRenderer.invoke(ipcChannels.saveDialog, options);
 
       // user aborted dialog
       if (!filePath) {

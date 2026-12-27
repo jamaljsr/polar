@@ -1,4 +1,3 @@
-import * as electron from 'electron';
 import { info } from 'electron-log';
 import * as fs from 'fs-extra';
 import { join } from 'path';
@@ -6,6 +5,7 @@ import { IChart } from '@mrblenny/react-flow-chart';
 import { v2 as compose } from 'docker-compose';
 import Dockerode from 'dockerode';
 import os from 'os';
+import { getAppInfo } from 'shared/appInfo';
 import { CLightningNode, LitdNode, LndNode, Status, TapdNode } from 'shared/types';
 import { dockerService } from 'lib/docker';
 import { Network, NetworksFile } from 'types';
@@ -31,7 +31,6 @@ const mockOS = os as jest.Mocked<typeof os>;
 const fsMock = fs as jest.Mocked<typeof fs>;
 const filesMock = files as jest.Mocked<typeof files>;
 const composeMock = compose as jest.Mocked<typeof compose>;
-const electronMock = electron as jest.Mocked<typeof electron>;
 const mockDockerode = Dockerode as unknown as jest.Mock<Dockerode>;
 
 describe('DockerService', () => {
@@ -40,19 +39,16 @@ describe('DockerService', () => {
   const mockResult = { err: '', out: '', exitCode: 0 };
 
   beforeEach(() => {
+    getAppInfo().dockerEnv = {};
     network = getNetwork();
   });
 
   it('should populate env vars with compose commands', async () => {
-    Object.defineProperty(electronMock.remote.process, 'env', {
-      get: () => ({
-        __TESTVAR: 'TESTVAL',
-      }),
-    });
+    getAppInfo().dockerEnv = { PATH: '/shell/bin' };
     await dockerService.getVersions();
     expect(composeMock.version).toHaveBeenCalledWith(
       expect.objectContaining({
-        env: expect.objectContaining({ __TESTVAR: 'TESTVAL' }),
+        env: expect.objectContaining({ PATH: '/shell/bin' }),
       }),
       undefined,
     );
@@ -861,34 +857,30 @@ describe('DockerService', () => {
       composeMock.upAll.mockRejectedValueOnce({ errno: 'oops, didnt work' });
       await expect(dockerService.start(network)).rejects.toThrow('oops, didnt work');
     });
-
-    it('should not fail if electron.remote is undefined', async () => {
-      Object.defineProperty(electronMock.remote, 'process', { get: () => undefined });
-      composeMock.upAll.mockResolvedValue(mockResult);
-      await dockerService.start(network);
-      expect(composeMock.upAll).toHaveBeenCalledWith(
-        expect.objectContaining({ cwd: network.path }),
-        undefined,
-      );
-      Object.defineProperty(electronMock.remote, 'process', { get: () => ({ env: {} }) });
-    });
   });
 
   describe('getDocker', () => {
     it('should detect DOCKER_HOST', async () => {
-      Object.defineProperty(electronMock.remote, 'process', {
-        get: () => ({ env: { DOCKER_HOST: '/var/run/docker.sock' } }),
-      });
-      await getDocker(false);
-      expect(mockDockerode.prototype.constructor).toHaveBeenCalledWith();
-      Object.defineProperty(electronMock.remote, 'process', { get: () => ({ env: {} }) });
+      const originalHost = process.env.DOCKER_HOST;
+      const originalPath = process.env.PATH;
+      try {
+        getAppInfo().dockerEnv = {
+          DOCKER_HOST: '/var/run/docker.sock',
+          PATH: '/shell/bin',
+        };
+        await getDocker(false);
+        expect(mockDockerode.prototype.constructor).toHaveBeenCalledWith();
+        expect(process.env.DOCKER_HOST).toBe('/var/run/docker.sock');
+        expect(process.env.PATH).toBe(originalPath);
+      } finally {
+        if (originalHost === undefined) delete process.env.DOCKER_HOST;
+        else process.env.DOCKER_HOST = originalHost;
+      }
     });
 
     it('should check paths on Mac', async () => {
       mockOS.platform.mockReturnValue('darwin');
-      Object.defineProperty(electronMock.remote, 'process', {
-        get: () => ({ env: { HOME: '/home/user' } }),
-      });
+      getAppInfo().dockerEnv = { HOME: '/home/user' };
       filesMock.exists.mockImplementation((path: string) => {
         return Promise.resolve(path === '/var/run/docker.sock');
       });
@@ -898,14 +890,11 @@ describe('DockerService', () => {
       expect(mockDockerode.prototype.constructor).toHaveBeenCalledWith({
         socketPath: '/var/run/docker.sock',
       });
-      Object.defineProperty(electronMock.remote, 'process', { get: () => ({ env: {} }) });
     });
 
     it('should check paths on Linux', async () => {
       mockOS.platform.mockReturnValue('linux');
-      Object.defineProperty(electronMock.remote, 'process', {
-        get: () => ({ env: { HOME: '/home/user' } }),
-      });
+      getAppInfo().dockerEnv = { HOME: '/home/user' };
       filesMock.exists.mockImplementation((path: string) => {
         return Promise.resolve(path === '/var/run/docker.sock');
       });
@@ -915,7 +904,6 @@ describe('DockerService', () => {
       expect(mockDockerode.prototype.constructor).toHaveBeenCalledWith({
         socketPath: '/var/run/docker.sock',
       });
-      Object.defineProperty(electronMock.remote, 'process', { get: () => ({ env: {} }) });
     });
 
     it('should not check paths on windows', async () => {

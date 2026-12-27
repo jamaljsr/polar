@@ -1,8 +1,9 @@
-import { app, BrowserWindow, IpcMain } from 'electron';
+import { app, BrowserWindow, dialog, IpcMain, Menu, SaveDialogOptions } from 'electron';
 import { debug } from 'electron-log';
 import windowState from 'electron-window-state';
 import { join } from 'path';
 import { ipcChannels } from '../src/shared';
+import { AppInfo } from '../src/shared/appInfo';
 import { APP_ROOT, BASE_URL } from './constants';
 import { httpProxy } from './httpProxy';
 import { clearLitdProxyCache } from './litd/litdProxyServer';
@@ -29,7 +30,6 @@ const openWindow = async (args: { url: string }): Promise<boolean> => {
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false,
-      enableRemoteModule: true,
     },
   });
   window.setMenuBarVisibility(false);
@@ -79,6 +79,38 @@ const listeners: {
  */
 export const initAppIpcListener = (ipc: IpcMain) => {
   const log = (msg: string, ...rest: any[]) => debug(`AppIpcListener: ${msg}`, ...rest);
+  ipc.on(ipcChannels.appInfo, event => {
+    // Include Docker settings from the login shell without exposing unrelated variables.
+    const dockerEnv: Record<string, string | undefined> = {};
+    for (const key of Object.keys(process.env)) {
+      if (key === 'PATH' || key === 'HOME' || key.startsWith('DOCKER_')) {
+        dockerEnv[key] = process.env[key];
+      }
+    }
+    const info: AppInfo = {
+      home: app.getPath('home'),
+      userData: app.getPath('userData'),
+      locale: app.getLocale(),
+      dockerEnv,
+    };
+    event.returnValue = info;
+  });
+
+  ipc.handle(ipcChannels.saveDialog, (_event, options: SaveDialogOptions) =>
+    dialog.showSaveDialog(options),
+  );
+
+  ipc.on(ipcChannels.terminalMenu, event => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window) return;
+    const menu = Menu.buildFromTemplate([
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+    ]);
+    menu.popup({ window });
+  });
+
   Object.entries(listeners).forEach(([channel, func]) => {
     const requestChan = `app-${channel}-request`;
     const responseChan = `app-${channel}-response`;

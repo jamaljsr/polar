@@ -1,7 +1,8 @@
 import { initReactI18next } from 'react-i18next';
-import { app, remote } from 'electron';
+import { app } from 'electron';
 import { debug } from 'electron-log';
 import i18n from 'i18next';
+import { getAppInfo } from '../shared/appInfo';
 
 const defaultLanguage = 'en-US';
 
@@ -27,7 +28,7 @@ const resources = Object.keys(languages).reduce((acc: { [key: string]: any }, la
 
 const detectLang = () => {
   debug('Detecting language to use');
-  const lang = (app || remote.app).getLocale();
+  const lang = app ? app.getLocale() : getAppInfo().locale;
   debug('  detected from Electron:', lang);
   // look for an exact match
   const exact = languages[lang] && lang;

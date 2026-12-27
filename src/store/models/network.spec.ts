@@ -3,6 +3,7 @@ import * as log from 'electron-log';
 import { waitFor } from '@testing-library/react';
 import detectPort from 'detect-port';
 import { createStore } from 'easy-peasy';
+import { ipcChannels } from 'shared';
 import {
   CLightningNode,
   LndNode,
@@ -57,7 +58,7 @@ const electronMock = electron as jest.Mocked<typeof electron>;
 const dockerServiceMock = injections.dockerService as jest.Mocked<
   typeof injections.dockerService
 >;
-const dialogMock = electron.remote.dialog as jest.Mocked<typeof electron.remote.dialog>;
+const showSaveDialog = electron.ipcRenderer.invoke as jest.Mock;
 
 describe('Network model', () => {
   const rootModel = {
@@ -2004,7 +2005,7 @@ describe('Network model', () => {
     });
 
     it('should copy CLN volume data to host before exporting', async () => {
-      dialogMock.showSaveDialog.mockResolvedValue({
+      showSaveDialog.mockResolvedValue({
         filePath: 'test.polar.zip',
       } as any);
       const { addNetwork, exportNetwork, setStatus } = store.getActions().network;
@@ -2014,6 +2015,10 @@ describe('Network model', () => {
 
       await exportNetwork({ id: network.id });
 
+      expect(showSaveDialog).toHaveBeenCalledWith(
+        ipcChannels.saveDialog,
+        expect.objectContaining({ defaultPath: 'test.polar.zip' }),
+      );
       const clnNode = network.nodes.lightning.find(
         n => n.implementation === 'c-lightning',
       );
@@ -2021,7 +2026,7 @@ describe('Network model', () => {
     });
 
     it('should not copy CLN volume data if the user aborts the export dialog', async () => {
-      dialogMock.showSaveDialog.mockResolvedValue({} as any);
+      showSaveDialog.mockResolvedValue({} as any);
       const { addNetwork, exportNetwork, setStatus } = store.getActions().network;
       await addNetwork(addNetworkArgs);
       const network = firstNetwork();
