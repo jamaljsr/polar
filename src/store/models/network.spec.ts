@@ -2092,6 +2092,16 @@ describe('Network model', () => {
       jest.useRealTimers();
     });
 
+    it('should ignore a mining update after the network is removed', async () => {
+      const { addNetwork, remove, setMiningState } = store.getActions().network;
+      await addNetwork(addNetworkArgs);
+      const { id } = firstNetwork();
+      await remove(id);
+
+      setMiningState({ id, mining: false });
+      expect(store.getState().network.autoMiners[id]).toBeUndefined();
+    });
+
     it('should fail to mineBlock blocks with an invalid id', async () => {
       const { mineBlock } = store.getActions().network;
       await expect(mineBlock({ id: 10 })).rejects.toThrow();

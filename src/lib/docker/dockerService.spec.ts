@@ -155,6 +155,17 @@ describe('DockerService', () => {
       );
     });
 
+    it('should allow the next network save after a failed write', async () => {
+      const data = { version: '0.1.0', networks: [network], charts: {} };
+      filesMock.write
+        .mockRejectedValueOnce(new Error('write failed'))
+        .mockResolvedValueOnce(undefined);
+
+      await expect(dockerService.saveNetworks(data)).rejects.toThrow('write failed');
+      await dockerService.saveNetworks(data);
+      expect(filesMock.write).toHaveBeenCalledTimes(2);
+    });
+
     it('should serialize concurrent writes to the networks.json file', async () => {
       let release!: () => void;
 
