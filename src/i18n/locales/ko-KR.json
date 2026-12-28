@@ -304,6 +304,7 @@
   "cmps.designer.lightning.actions.OpenChannelModal.deposit": "Deposit enough sats to {{selectedFrom}} to fund the channel",
   "cmps.designer.lightning.actions.OpenChannelModal.private": "채널을 비공개로 설정",
   "cmps.designer.lightning.actions.OpenChannelModal.sameNodesWarnMsg": "노드에서 자체 채널을 열 수 없습니다",
+  "cmps.designer.lightning.actions.OpenChannelModal.lowBalanceWarnMsg": "{{selectedFrom}} does not have enough funds to open this channel. Available: {{balance}} sats, needed: {{capacity}} sats. Lower the capacity or tick the box above to deposit funds first.",
   "cmps.designer.lightning.actions.OpenChannelModal.cancelBtn": "취소",
   "cmps.designer.lightning.actions.OpenChannelModal.okBtn": "열린 채널",
   "cmps.designer.lightning.actions.OpenChannelModal.balancesError": "노드 잔액을 가져올 수 없습니다",
