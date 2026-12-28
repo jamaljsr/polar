@@ -304,6 +304,7 @@
   "cmps.designer.lightning.actions.OpenChannelModal.deposit": "Depositar sats suficientes para {{selectedFrom}} para financiar o canal",
   "cmps.designer.lightning.actions.OpenChannelModal.private": "Tornar o canal privado",
   "cmps.designer.lightning.actions.OpenChannelModal.sameNodesWarnMsg": "Não é possível abrir um canal de um nó para si mesmo",
+  "cmps.designer.lightning.actions.OpenChannelModal.lowBalanceWarnMsg": "{{selectedFrom}} does not have enough funds to open this channel. Available: {{balance}} sats, needed: {{capacity}} sats. Lower the capacity or tick the box above to deposit funds first.",
   "cmps.designer.lightning.actions.OpenChannelModal.cancelBtn": "Cancelar",
   "cmps.designer.lightning.actions.OpenChannelModal.okBtn": "Canal aberto",
   "cmps.designer.lightning.actions.OpenChannelModal.balancesError": "Não foi possível buscar os saldos dos nós",
