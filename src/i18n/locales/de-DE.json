@@ -304,6 +304,7 @@
   "cmps.designer.lightning.actions.OpenChannelModal.deposit": "Überweisen Sie genug Sätze an {{selectedFrom}} um den Kanal zu finanzieren",
   "cmps.designer.lightning.actions.OpenChannelModal.private": "Den Kanal privat machen",
   "cmps.designer.lightning.actions.OpenChannelModal.sameNodesWarnMsg": "Ein Kanal von einem Knoten zu sich selbst kann nicht geöffnet werden",
+  "cmps.designer.lightning.actions.OpenChannelModal.lowBalanceWarnMsg": "{{selectedFrom}} does not have enough funds to open this channel. Available: {{balance}} sats, needed: {{capacity}} sats. Lower the capacity or tick the box above to deposit funds first.",
   "cmps.designer.lightning.actions.OpenChannelModal.cancelBtn": "Abbrechen",
   "cmps.designer.lightning.actions.OpenChannelModal.okBtn": "Kanal öffnen",
   "cmps.designer.lightning.actions.OpenChannelModal.balancesError": "Knotensalden können nicht abgerufen werden",
