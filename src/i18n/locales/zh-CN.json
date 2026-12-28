@@ -304,6 +304,7 @@
   "cmps.designer.lightning.actions.OpenChannelModal.deposit": "将足够的资金存入 {{selectedFrom}} 以打开频道",
   "cmps.designer.lightning.actions.OpenChannelModal.private": "使频道不公开。",
   "cmps.designer.lightning.actions.OpenChannelModal.sameNodesWarnMsg": "无法打开从节点到其自身的通道",
+  "cmps.designer.lightning.actions.OpenChannelModal.lowBalanceWarnMsg": "{{selectedFrom}} does not have enough funds to open this channel. Available: {{balance}} sats, needed: {{capacity}} sats. Lower the capacity or tick the box above to deposit funds first.",
   "cmps.designer.lightning.actions.OpenChannelModal.cancelBtn": "取消",
   "cmps.designer.lightning.actions.OpenChannelModal.okBtn": "公开频道",
   "cmps.designer.lightning.actions.OpenChannelModal.balancesError": "无法获取节点余额",
