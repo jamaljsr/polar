@@ -1,4 +1,8 @@
 module.exports = {
+  clipboard: {
+    readText: jest.fn(),
+    writeText: jest.fn(),
+  },
   remote: {
     app: {
       getPath: p => `ELECTRON_PATH[${p}]`,
@@ -7,6 +11,7 @@ module.exports = {
     dialog: {
       showSaveDialog: jest.fn(),
     },
+    getCurrentWindow: jest.fn(),
     Menu: {
       buildFromTemplate: jest.fn(),
     },
