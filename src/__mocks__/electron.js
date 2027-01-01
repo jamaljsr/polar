@@ -1,20 +1,12 @@
 module.exports = {
-  remote: {
-    app: {
-      getPath: p => `ELECTRON_PATH[${p}]`,
-      getLocale: () => 'en-US',
-    },
-    dialog: {
-      showSaveDialog: jest.fn(),
-    },
-    Menu: {
-      buildFromTemplate: jest.fn(),
-    },
-    process: {
-      env: {},
-    },
-  },
   ipcRenderer: {
+    sendSync: jest.fn(() => ({
+      home: 'ELECTRON_PATH[home]',
+      userData: 'ELECTRON_PATH[userData]',
+      locale: 'en-US',
+      dockerEnv: {},
+    })),
+    invoke: jest.fn(),
     once: jest.fn(),
     send: jest.fn(),
     on: jest.fn(),

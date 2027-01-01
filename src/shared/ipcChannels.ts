@@ -1,5 +1,8 @@
 const channels = {
   // general app channels
+  appInfo: 'app-info',
+  saveDialog: 'save-dialog',
+  terminalMenu: 'terminal-menu',
   openWindow: 'open-window',
   clearCache: 'clear-cache',
   http: 'http',

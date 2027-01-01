@@ -22,11 +22,11 @@ class WindowManager {
 
   start() {
     app.on('ready', async () => {
+      initAppIpcListener(ipcMain);
       await this.createMainWindow();
       initLndProxy(ipcMain);
       initTapdProxy(ipcMain);
       initLitdProxy(ipcMain);
-      initAppIpcListener(ipcMain);
       initLndSubscriptions(this.sendMessageToRenderer);
       initLndWalletUnlockerProxy(ipcMain);
       // Start MCP bridge after main window is created
@@ -58,7 +58,6 @@ class WindowManager {
       webPreferences: {
         nodeIntegration: true,
         contextIsolation: false,
-        enableRemoteModule: true,
       },
     });
 

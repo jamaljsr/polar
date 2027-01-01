@@ -2,13 +2,14 @@
 /* istanbul ignore file */
 import React, { useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
-import { clipboard, remote } from 'electron';
+import { clipboard, ipcRenderer } from 'electron';
 import { debug, info } from 'electron-log';
 import styled from '@emotion/styled';
 import Dockerode from 'dockerode';
 import { Duplex } from 'stream';
 import 'xterm/css/xterm.css';
 import { message } from 'antd';
+import { ipcChannels } from 'shared';
 import { usePrefixedTranslation } from 'hooks';
 import { ITerminalOptions, Terminal } from 'xterm';
 import { FitAddon } from 'xterm-addon-fit';
@@ -274,12 +275,7 @@ const DockerTerminal: React.FC = () => {
   };
 
   const contextMenuHandler = () => {
-    const menu = remote.Menu.buildFromTemplate([
-      { role: 'cut' },
-      { role: 'copy' },
-      { role: 'paste' },
-    ]);
-    menu.popup({ window: remote.getCurrentWindow() });
+    ipcRenderer.send(ipcChannels.terminalMenu);
   };
 
   const keyupEventHandler = (e: KeyboardEvent) => {

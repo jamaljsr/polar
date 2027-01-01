@@ -1,17 +1,17 @@
-import { app, remote } from 'electron';
+import { app } from 'electron';
 import log from 'electron-log';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import http from 'http';
 import https from 'https';
+import { getAppInfo } from './appInfo';
 
 /**
  * setup logging to store log files in ~/.polar/logs/ dir
  */
 export const initLogger = () => {
   log.transports.file.resolvePath = (variables: log.PathVariables) => {
-    const ap = app || remote.app;
-    const home = ap.getPath('home');
+    const home = app ? app.getPath('home') : getAppInfo().home;
     const xdgPath = join(home, '.local', 'share', 'polar');
     const dataPath = existsSync(xdgPath) ? xdgPath : join(home, '.polar');
     return join(dataPath, 'logs', variables.fileName as string);

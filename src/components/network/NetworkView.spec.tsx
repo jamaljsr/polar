@@ -24,7 +24,7 @@ jest.mock('lib/ipc/ipcService');
 const fsMock = fsExtra as jest.Mocked<typeof fsExtra>;
 const logMock = log as jest.Mocked<typeof log>;
 const ipcMock = ipc as jest.Mocked<typeof ipc>;
-const dialogMock = electron.remote.dialog as jest.Mocked<typeof electron.remote.dialog>;
+const showSaveDialog = electron.ipcRenderer.invoke as jest.Mock;
 const dockerServiceMock = injections.dockerService as jest.Mocked<
   typeof injections.dockerService
 >;
@@ -343,7 +343,7 @@ describe('NetworkView Component', () => {
     });
 
     it('should export a stopped network', async () => {
-      dialogMock.showSaveDialog.mockResolvedValue({ filePath: 'file.zip' } as any);
+      showSaveDialog.mockResolvedValue({ filePath: 'file.zip' } as any);
       const { findByText, getByLabelText } = renderComponent('1');
       fireEvent.mouseOver(getByLabelText('more'));
       fireEvent.click(await findByText('Export'));
@@ -354,14 +354,14 @@ describe('NetworkView Component', () => {
 
     it('should not export the network if the user closes the file save dialogue', async () => {
       // returns undefined if user closes the window
-      dialogMock.showSaveDialog.mockResolvedValue({} as any);
+      showSaveDialog.mockResolvedValue({} as any);
       const { queryByText, findByText, getByLabelText } = renderComponent('1');
       fireEvent.mouseOver(getByLabelText('more'));
       fireEvent.click(await findByText('Export'));
       await waitFor(() => {
         expect(logMock.info).toHaveBeenCalledWith('User aborted network export');
       });
-      expect(dialogMock.showSaveDialog).toHaveBeenCalled();
+      expect(showSaveDialog).toHaveBeenCalled();
       expect(queryByText("Exported 'test network'", { exact: false })).toBeNull();
     });
   });

@@ -271,14 +271,15 @@ describe('OpenChannelModal', () => {
         unconfirmed: '0',
         total: '1000000',
       });
-      const { getByText, getByLabelText, changeSelect } = await renderComponent('bob');
+      const { getByText, getByLabelText, changeSelect, findByText } =
+        await renderComponent('bob');
       fireEvent.change(getByLabelText('Capacity'), { target: { value: '1000' } });
       changeSelect('Destination', 'alice');
       fireEvent.click(getByText('Open Channel'));
       await waitFor(() => {
         expect(getByText('Unable to open the channel')).toBeInTheDocument();
       });
-      expect(getByText('error-msg')).toBeInTheDocument();
+      expect(await findByText('error-msg')).toBeInTheDocument();
     });
 
     it('should block opening a channel larger than the balance without a deposit', async () => {

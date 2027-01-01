@@ -1,4 +1,3 @@
-import { remote } from 'electron';
 import { debug, info } from 'electron-log';
 import { copy, ensureDir } from 'fs-extra';
 import { dirname, join } from 'path';
@@ -6,6 +5,7 @@ import { v2 as compose } from 'docker-compose';
 import Dockerode from 'dockerode';
 import yaml from 'js-yaml';
 import os from 'os';
+import { getAppInfo } from 'shared/appInfo';
 import {
   AnyNode,
   BitcoinNode,
@@ -44,14 +44,15 @@ export const getDocker = async (useCached = true): Promise<Dockerode> => {
   // re-use the stored instance if available
   if (useCached && dockerInst) return dockerInst;
 
-  if (remote.process.env.DOCKER_HOST) {
+  const { dockerEnv } = getAppInfo();
+  if (dockerEnv.DOCKER_HOST) {
     debug('DOCKER_HOST detected. Copying DOCKER_* env vars:');
     // copy all env vars that start with DOCKER_ to the current process env
-    Object.keys(remote.process.env)
+    Object.keys(dockerEnv)
       .filter(key => key.startsWith('DOCKER_'))
       .forEach(key => {
-        debug(`- ${key} = '${remote.process.env[key]}'`);
-        process.env[key] = remote.process.env[key];
+        debug(`- ${key}`);
+        process.env[key] = dockerEnv[key];
       });
     // let Dockerode handle DOCKER_HOST parsing
     return (dockerInst = new Dockerode());
@@ -59,8 +60,8 @@ export const getDocker = async (useCached = true): Promise<Dockerode> => {
   if (isLinux() || isMac()) {
     // try to detect the socket path in the default locations on linux/mac
     const socketPaths = [
-      `${remote.process.env.HOME}/.docker/run/docker.sock`,
-      `${remote.process.env.HOME}/.docker/desktop/docker.sock`,
+      `${dockerEnv.HOME}/.docker/run/docker.sock`,
+      `${dockerEnv.HOME}/.docker/desktop/docker.sock`,
       '/var/run/docker.sock',
     ];
     for (const socketPath of socketPaths) {
@@ -381,7 +382,7 @@ class DockerService implements DockerLibrary {
       cwd: network ? network.path : __dirname,
       env: {
         ...process.env,
-        ...(remote && remote.process ? remote.process.env : {}),
+        ...getAppInfo().dockerEnv,
       },
     };
 

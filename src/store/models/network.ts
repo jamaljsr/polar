@@ -1,7 +1,7 @@
-import { ipcRenderer, remote, SaveDialogOptions } from 'electron';
+import { ipcRenderer, SaveDialogOptions } from 'electron';
 import { info } from 'electron-log';
-import { push } from 'connected-react-router';
 import { Action, action, Computed, computed, Thunk, thunk } from 'easy-peasy';
+import { ipcChannels } from 'shared';
 import {
   AnyNode,
   BitcoinNode,
@@ -342,7 +342,7 @@ const networkModel: NetworkModel = {
     async (
       actions,
       payload,
-      { dispatch, getState, injections, getStoreState, getStoreActions },
+      { getState, injections, getStoreState, getStoreActions },
     ) => {
       const { dockerRepoState, computedManagedImages, settings } = getStoreState().app;
       // convert the customNodes object into an array of custom images with counts
@@ -392,7 +392,7 @@ const networkModel: NetworkModel = {
         },
       });
 
-      dispatch(push(NETWORK_VIEW(newNetwork.id)));
+      injections.history.push(NETWORK_VIEW(newNetwork.id));
     },
   ),
   addNode: thunk(
@@ -1122,7 +1122,7 @@ const networkModel: NetworkModel = {
         defaultPath: `${defaultName}.polar.zip`,
         properties: ['promptToCreate', 'createDirectory'],
       } as any; // types are broken, but 'properties' allow us to customize how the dialog performs
-      const { filePath } = await remote.dialog.showSaveDialog(options);
+      const { filePath } = await ipcRenderer.invoke(ipcChannels.saveDialog, options);
 
       // user aborted dialog
       if (!filePath) {
