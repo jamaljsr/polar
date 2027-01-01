@@ -17,6 +17,15 @@ interface McpTool {
   };
 }
 
+// request id to prevent collision
+let nextRequestId = 0;
+
+// helper for response channel name
+
+function createResponseChannel(prefix: string): string {
+  return `${prefix}-${Date.now()}-${++nextRequestId}`;
+}
+
 /**
  * Parse JSON body from request with size limit protection
  */
@@ -58,20 +67,23 @@ function sendJson(res: ServerResponse, statusCode: number, data: any) {
  */
 async function getToolDefinitions(mainWindow: BrowserWindow): Promise<McpTool[]> {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(new Error('Failed to get tool definitions - timeout'));
-    }, 5000); // 5 second timeout
+    const responseChannel = createResponseChannel(ipcChannels.mcpToolDefinitions);
 
-    const responseChannel = `${ipcChannels.mcpToolDefinitions}-${Date.now()}`;
-
-    ipcMain.once(responseChannel, (_event: any, result: any) => {
+    const listener = (_event: any, result: any) => {
       clearTimeout(timeout);
       if (result.error) {
         reject(new Error(result.error));
       } else {
         resolve(result.data);
       }
-    });
+    };
+
+    const timeout = setTimeout(() => {
+      ipcMain.removeListener(responseChannel, listener);
+      reject(new Error('Failed to get tool definitions - timeout'));
+    }, 5000); // 5 second timeout
+
+    ipcMain.once(responseChannel, listener);
 
     mainWindow.webContents.send(ipcChannels.mcpToolDefinitions, {
       responseChannel,
@@ -88,21 +100,24 @@ async function executeTool(
   args: any,
 ): Promise<any> {
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(new Error('Tool execution timed out'));
-    }, 30000); // 30 second timeout
-
     // Send IPC message to renderer and wait for response
-    const responseChannel = `${ipcChannels.mcpExecuteTool}-${toolName}-${Date.now()}`;
+    const responseChannel = createResponseChannel(ipcChannels.mcpExecuteTool);
 
-    ipcMain.once(responseChannel, (_event: any, result: any) => {
+    const listener = (_event: any, result: any) => {
       clearTimeout(timeout);
       if (result.error) {
         reject(new Error(result.error));
       } else {
         resolve(result.data);
       }
-    });
+    };
+
+    const timeout = setTimeout(() => {
+      ipcMain.removeListener(responseChannel, listener);
+      reject(new Error('Tool execution timed out'));
+    }, 30000); // 30 second timeout
+
+    ipcMain.once(responseChannel, listener);
 
     mainWindow.webContents.send(ipcChannels.mcpExecuteTool, {
       tool: toolName,

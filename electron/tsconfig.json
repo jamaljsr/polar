@@ -11,5 +11,6 @@
     "outDir": "../public/main",
     "pretty": true
   },
-  "include": [".", "../src/shared"]
+  "include": [".", "../src/shared"],
+  "exclude": ["./**/*.spec.ts"]
 }
