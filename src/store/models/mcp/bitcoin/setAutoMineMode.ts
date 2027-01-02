@@ -1,9 +1,10 @@
 import { info } from 'electron-log';
 import { thunk } from 'easy-peasy';
 import { RootModel } from 'store/models';
+import { Status } from 'shared/types';
 import { McpToolDefinition } from 'store/models/mcp/types';
 import { AutoMineMode, StoreInjections } from 'types';
-import { validateNetworkId } from 'store/models/mcp/helpers';
+import { findNode, validateNetworkId } from 'store/models/mcp/helpers';
 
 /** The arguments for the set_auto_mine_mode tool */
 export interface SetAutoMineModeArgs {
@@ -24,7 +25,8 @@ export const setAutoMineModeDefinition: McpToolDefinition = {
   name: 'set_auto_mine_mode',
   description:
     'Set the auto-mining mode for a Polar network. Auto-mining automatically generates new ' +
-    'blocks at regular intervals, which is useful for testing Lightning Network functionality.',
+    'blocks at regular intervals, which is useful for testing Lightning Network functionality. ' +
+    'The network must be started unless turning auto-mining off.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -76,6 +78,18 @@ export const setAutoMineModeTool = thunk<
 
   // Find the network (networkById throws if not found)
   const network = getStoreState().network.networkById(args.networkId);
+
+  // Auto-mining uses the first bitcoin node. Don't allow it to be enabled while that node
+  // isn't running, since another network's node may be using the same RPC port
+  if (args.mode !== AutoMineMode.AutoOff) {
+    const node = findNode(network, undefined, 'bitcoin');
+    if (node.status !== Status.Started) {
+      throw new Error(
+        `Cannot enable auto-mining for network "${network.name}". Bitcoin node ` +
+          `"${node.name}" is currently ${Status[node.status]}. It must be Started.`,
+      );
+    }
+  }
 
   // Set the auto-mine mode using the network store action
   await getStoreActions().network.autoMine({

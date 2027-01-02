@@ -2001,6 +2001,7 @@ describe('MCP model > IPC', () => {
         });
 
         const network = store.getState().network.networks[0];
+        store.getActions().network.setStatus({ id: network.id, status: Status.Started });
         const responseChannel = 'test-response-set-auto-mine-mode';
 
         await store.getActions().mcp.handleToolExecution({
