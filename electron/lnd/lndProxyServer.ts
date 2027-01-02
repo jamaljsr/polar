@@ -83,10 +83,14 @@ const connectPeer = async (args: {
 
 const openChannel = async (args: {
   node: LndNode;
-  req: LND.OpenChannelRequest;
+  req: LND.OpenChannelRequestPartial;
 }): Promise<LND.ChannelPoint> => {
   const rpc = await getRpc(args.node);
-  args.req.satPerByte = args.req.satPerByte || '1';
+  // LND v0.22 rejects sat_per_byte, so default the fee rate with sat_per_vbyte
+  if (!args.req.satPerVbyte) {
+    args.req.satPerVbyte = args.req.satPerByte || '1';
+  }
+  delete args.req.satPerByte;
   return await rpc.lightning.openChannelSync(args.req);
 };
 
