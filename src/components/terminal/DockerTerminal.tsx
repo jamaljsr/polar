@@ -282,33 +282,42 @@ const DockerTerminal: React.FC = () => {
     menu.popup({ window: remote.getCurrentWindow() });
   };
 
-  const keyupEventHandler = (e: KeyboardEvent) => {
+  const keydownEventHandler = (e: KeyboardEvent) => {
     if (e.ctrlKey) {
       switch (e.key) {
         case '+':
         case '=':
+          e.preventDefault();
           changeFontSize(FontSizeChangeType.INCREASE);
           break;
         case '-':
+          e.preventDefault();
           changeFontSize(FontSizeChangeType.DECREASE);
           break;
         case '0':
+          e.preventDefault();
           changeFontSize(FontSizeChangeType.RESET);
           break;
         case 'c':
         case 'C':
           if (e.shiftKey && terminal.current) {
-            const selection = terminal.current.getSelection();
-            if (selection) {
-              clipboard.writeText(selection);
-              message.info(l('cmps.common.CopyIcon.message', { label: '' }));
+            e.preventDefault();
+            if (!e.repeat) {
+              const selection = terminal.current.getSelection();
+              if (selection) {
+                clipboard.writeText(selection);
+                message.info(l('cmps.common.CopyIcon.message', { label: '' }));
+              }
             }
           }
           break;
         case 'v':
         case 'V':
           if (e.shiftKey && terminal.current) {
-            terminal.current.paste(clipboard.readText() || '');
+            e.preventDefault();
+            if (!e.repeat) {
+              terminal.current.paste(clipboard.readText() || '');
+            }
           }
           break;
         default:
@@ -317,14 +326,14 @@ const DockerTerminal: React.FC = () => {
     }
   };
 
-  // add context menu
+  // add context menu and keyboard shortcuts
   useEffect(() => {
     window.addEventListener('contextmenu', contextMenuHandler, false);
-    window.addEventListener('keyup', keyupEventHandler, false);
+    window.addEventListener('keydown', keydownEventHandler, false);
 
     return () => {
       window.removeEventListener('contextmenu', contextMenuHandler, false);
-      window.removeEventListener('keyup', keyupEventHandler, false);
+      window.removeEventListener('keydown', keydownEventHandler, false);
     };
   }, []);
 
